@@ -34,6 +34,42 @@ static constexpr uint8_t LED_DRIVER_GRID_WIDTH = 16;
 static constexpr uint8_t LED_DRIVER_GRID_HEIGHT = 16;
 static constexpr uint16_t LED_COUNT = LED_DRIVER_GRID_WIDTH * LED_DRIVER_GRID_HEIGHT;
 
+// Fun/raw visualizer mode.
+// When enabled, the Manchester edge decoder skips packet headers and treats
+// decoded bits as a continuous 16x16 mode-0 RGB frame stream.
+#ifndef RAW_AUDIO_RGB_MODE
+#define RAW_AUDIO_RGB_MODE 0
+#endif
+
+// Only used when RAW_AUDIO_RGB_MODE is enabled. Without an SFD, polarity cannot
+// be inferred from the stream, so this gives the later hardware switch a hook.
+#ifndef RAW_AUDIO_RGB_INVERT_BITS
+#define RAW_AUDIO_RGB_INVERT_BITS 0
+#endif
+
+#ifndef RAW_AUDIO_RGB_PUBLISH_FPS
+#define RAW_AUDIO_RGB_PUBLISH_FPS 20
+#endif
+
+#ifndef RAW_AUDIO_RGB_FADE_STEP
+#define RAW_AUDIO_RGB_FADE_STEP 8
+#endif
+
+#if RAW_AUDIO_RGB_PUBLISH_FPS <= 0
+#error RAW_AUDIO_RGB_PUBLISH_FPS must be greater than zero
+#endif
+
+#if RAW_AUDIO_RGB_FADE_STEP < 0 || RAW_AUDIO_RGB_FADE_STEP > 255
+#error RAW_AUDIO_RGB_FADE_STEP must be between 0 and 255
+#endif
+
+static constexpr uint8_t RAW_AUDIO_RGB_WIDTH = 16;
+static constexpr uint8_t RAW_AUDIO_RGB_HEIGHT = 16;
+static constexpr uint16_t RAW_AUDIO_RGB_PIXEL_COUNT =
+    RAW_AUDIO_RGB_WIDTH * RAW_AUDIO_RGB_HEIGHT;
+static constexpr uint32_t RAW_AUDIO_RGB_PUBLISH_INTERVAL_US =
+    1000000UL / RAW_AUDIO_RGB_PUBLISH_FPS;
+
 #define LED_DRIVER_LAYOUT_ROW_MAJOR 1
 #define LED_DRIVER_LAYOUT_ROW_SERPENTINE 2
 #define LED_DRIVER_LAYOUT_COLUMN_MAJOR 3
@@ -53,7 +89,7 @@ static constexpr uint16_t LED_COUNT = LED_DRIVER_GRID_WIDTH * LED_DRIVER_GRID_HE
 static constexpr uint32_t MAX_GRID_PIXELS = 2048;
 
 // Edges separated by this much silence end the current packet.
-static constexpr uint32_t SILENCE_RESET_US = 50000; // 50 ms
+static constexpr uint32_t SILENCE_RESET_US = 1000000; // 50 ms
 
 // Used before calibration is ready.
 // For a 22 kHz preamble edge rate, the preamble edge gap is about 45 us.

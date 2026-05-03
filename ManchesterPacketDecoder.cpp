@@ -26,11 +26,19 @@ void ManchesterPacketDecoder::resetForNextPacket() {
   bitPeriodQ8 = 0;
   periodSamples = 0;
 
+#if RAW_AUDIO_RGB_MODE
+  rawFramePusher.reset();
+#else
   payloadParser.reset();
+#endif
 }
 
 void ManchesterPacketDecoder::finishPacketBecauseOfSilence() {
   resetForNextPacket();
+
+#if RAW_AUDIO_RGB_MODE
+  rawFramePusher.clear();
+#endif
 }
 
 bool ManchesterPacketDecoder::timingReady() const {
@@ -147,15 +155,10 @@ void ManchesterPacketDecoder::feedSfdDiscardBit(uint8_t rawBit) {
   }
 }
 
-void ManchesterPacketDecoder::feedDataBit(uint8_t rawBit) {
-  const uint8_t bit = activeInvert ? (rawBit ^ 1) : rawBit;
-
-  // Payload is forwarded bit-by-bit so indexed LED frames do not need any
-  // sender-side byte padding between frame fields.
-  payloadParser.feedBit(bit);
-}
-
 void ManchesterPacketDecoder::feedMidBit(uint8_t rawBit) {
+#if RAW_AUDIO_RGB_MODE
+  rawFramePusher.pushBit(rawBit);
+#else
   if (mode == SEARCH_PREAMBLE_AND_SFD) {
     feedPreambleSearchBit(rawBit);
   } else if (mode == DISCARD_SFD_REMAINDER) {
@@ -163,7 +166,18 @@ void ManchesterPacketDecoder::feedMidBit(uint8_t rawBit) {
   } else {
     feedDataBit(rawBit);
   }
+#endif
 }
+
+#if !RAW_AUDIO_RGB_MODE
+void ManchesterPacketDecoder::feedDataBit(uint8_t rawBit) {
+  const uint8_t bit = activeInvert ? (rawBit ^ 1) : rawBit;
+
+  // Payload is forwarded bit-by-bit so indexed LED frames do not need any
+  // sender-side byte padding between frame fields.
+  payloadParser.feedBit(bit);
+}
+#endif
 
 void ManchesterPacketDecoder::acceptMidBitEdge(const EdgeEvent &event) {
   const uint8_t rawBit = event.level ? 1 : 0;
