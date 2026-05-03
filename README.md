@@ -1,29 +1,50 @@
 # ESP32 Manchester LED Frame Decoder
 
-This project is an ESP32-based decoder for a Manchester-encoded LED frame signal. It captures signal edges from a comparator input, detects the preamble and start delimiter, decodes the packet payload, and renders the resulting RGB frame data to a LED grid.
+This project decodes a Manchester-encoded LED frame stream on an ESP32 and
+renders the decoded RGB pixels to either a NeoPixel matrix or Serial. It was
+built around a "Tape Thingy" style audio/data signal: an alternating preamble,
+a start delimiter, a packed LED payload, and silence before the next packet.
 
-The decoder is designed for a "Tape Thingy" style signal stream made of repeated packets:
+The repository also includes browser tools for drawing/importing frames and
+generating matching Manchester WAV files.
 
-- silence between packets
-- `0x55` preamble bytes for timing calibration
-- `0xD5` start delimiter
-- frame payload bits
-- silence/reset before the next packet
+## Current Capabilities
 
-## What It Does
-
-- Captures signal transitions on ESP32 GPIO27 using an interrupt.
-- Buffers edge timing events in a ring buffer.
-- Runs capture and decoding on separate ESP32 cores.
-- Uses the preamble to estimate Manchester bit timing.
-- Detects the structural break from the alternating preamble into the `0xD5` delimiter.
-- Parses payloads into RGB LED frames.
+- Captures input transitions from a comparator on ESP32 GPIO27.
+- Buffers edge events in an interrupt-safe ring buffer.
+- Runs capture on core 0 and Manchester decoding/LED servicing on core 1.
+- Learns bit timing from a `0x55` preamble.
+- Detects the `0xD5` start delimiter from the structural break in the
+  alternating preamble.
+- Decodes payload bits MSB-first.
 - Supports direct RGB frames and indexed palette frames.
-- Outputs decoded frames either to a NeoPixel matrix or to Serial for debugging.
+- Streams repeated frames from one packet until silence resets the decoder.
+- Can render to a 16x16 NeoPixel matrix or print decoded frames over Serial.
+- Includes an optional raw visualizer mode that treats decoded bits as a
+  continuous 16x16 RGB byte stream.
 
-## Frame Format
+## Signal Format
 
-Each packet begins with a frame header:
+Each normal packet is expected to look like this:
+
+1. Silence
+2. Repeated `0x55` preamble bytes
+3. `0xD5` start delimiter
+4. Payload bits
+5. Silence/reset before the next packet
+
+The observed stream is handled as MSB-first:
+
+- `0x55` preamble: `01010101`
+- `0xD5` delimiter: `11010101`
+
+The decoder locks when the alternating preamble produces the repeated bit at
+the start of `0xD5`. It then discards the remaining delimiter bits and forwards
+payload bits to the LED protocol parser.
+
+## Payload Format
+
+Every payload starts with a three-byte header:
 
 - width byte
 - height byte
@@ -31,47 +52,109 @@ Each packet begins with a frame header:
 
 Width or height value `0` is treated as `1`.
 
-When `bpp` is `0`, frames are direct RGB data with three bytes per pixel: red, green, and blue.
+`bpp = 0` means direct RGB:
 
-When `bpp` is `1..8`, frames are indexed-color data:
+- Each pixel is three bytes: red, green, blue.
+- Frames repeat immediately after the previous frame's final blue byte.
 
-- the initial palette contains `2^bpp` RGB entries
-- each frame starts with a palette-change bit
-- if the bit is set, palette updates follow before pixel data
-- pixel indexes are packed MSB-first without padding between frames
+`bpp = 1..8` means indexed color:
 
-## Hardware
+- The initial palette has `2^bpp` RGB entries.
+- Each frame starts with one palette-change bit.
+- If that bit is `1`, an 8-bit update count follows.
+- Each palette update is `palette_index, red, green, blue`.
+- Pixel indexes are packed MSB-first with no padding between frames.
 
-Default hardware configuration:
+The ESP32 decoder currently caps decoded grid storage at `MAX_GRID_PIXELS`
+(`2048` pixels in `Config.h`). The NeoPixel output driver displays onto a
+16x16 physical grid, cropping oversized decoded frames and leaving missing
+pixels off.
 
-- comparator output connected to ESP32 GPIO27
-- NeoPixel data output on GPIO12
-- 16x16 LED matrix
-- column-major serpentine LED layout
+## Hardware Defaults
 
-The comparator output must be 0 to 3.3 V, and the comparator ground must be connected to ESP32 ground.
+- Comparator output: ESP32 GPIO27
+- NeoPixel data output: ESP32 GPIO12
+- Physical LED matrix: 16x16
+- Default LED layout: column-major serpentine
+- Serial baud: 115200
 
-## Output Modes
+The comparator output must be 0 to 3.3 V. Connect comparator ground and ESP32
+ground together.
 
-The active LED output driver is selected in `Config.h`.
+## Configuration
 
-- `LED_OUTPUT_DRIVER_NEOPIXEL` renders decoded frames to an Adafruit NeoPixel-compatible LED matrix.
-- `LED_OUTPUT_DRIVER_SERIAL` prints decoded frame information over Serial for debugging.
+Most tuning lives in `Config.h`.
 
-Serial debug output can print either the frame number only or a full text dump of each decoded frame.
+Important options:
+
+- `LED_OUTPUT_DRIVER`: selects `LED_OUTPUT_DRIVER_NEOPIXEL` or
+  `LED_OUTPUT_DRIVER_SERIAL`.
+- `LED_SERIAL_OUTPUT_MODE`: selects frame-number-only Serial output or full
+  frame dumps.
+- `LED_DRIVER_LAYOUT`: selects row-major, row-serpentine, column-major, or
+  column-serpentine physical LED mapping.
+- `RAW_AUDIO_RGB_MODE`: skips packet headers/SFD parsing and pushes decoded
+  bits directly into a 16x16 RGB stream.
+- `RAW_AUDIO_RGB_INVERT_BITS`: flips raw visualizer bits when needed.
+- `RAW_AUDIO_RGB_PUBLISH_FPS` and `RAW_AUDIO_RGB_FADE_STEP`: control raw
+  visualizer refresh and fading.
+
+The default output driver is NeoPixel. If the Adafruit NeoPixel library is not
+installed or no panel is connected, switch `LED_OUTPUT_DRIVER` to
+`LED_OUTPUT_DRIVER_SERIAL` for debugging.
+
+## Browser Encoders
+
+Open either HTML file directly in a browser:
+
+- `encoder/index.html`: frame editor and Manchester WAV generator. Supports
+  direct RGB, indexed palettes, per-frame palette updates, JSON import/export,
+  waveform preview, playback, and WAV download.
+- `encoder-video/index.html`: media-to-frame encoder. Imports images, GIFs,
+  and videos, converts them to grid frames, supports fitting, palette strategy,
+  color mood, dithering, and generates Manchester WAV output.
+
+Both tools can generate the normal protocol the ESP32 decoder expects:
+silence, `0x55` preamble, `0xD5` sync byte, then packed payload bits. Keep the
+sync option enabled for normal decoder mode.
 
 ## Project Structure
 
-- `decoder.ino` sets up Serial, LED output, Wi-Fi/Bluetooth shutdown, and the two FreeRTOS tasks.
-- `CaptureTask.*` captures signal edges from the input pin.
-- `EdgeRingBuffer.*` stores captured edge events between ISR/capture and decoder code.
-- `ManchesterPacketDecoder.*` performs timing-based Manchester decoding and packet boundary detection.
-- `LedProtocolParser.*` parses decoded payload bits into LED frame data.
-- `LedFrameGrid.*` stores the current decoded RGB frame.
-- `LedDriver.*`, `LedNeoPixelDriver.*`, and `LedSerialDriver.*` render or report decoded frames.
-- `encoder/` and `encoder-video/` contain browser-side tools/assets used to generate or test encoded input streams.
+- `decoder.ino`: Arduino setup, Serial setup, LED setup, Wi-Fi/Bluetooth
+  shutdown, and FreeRTOS task creation.
+- `Config.h`: pins, output mode, LED layout, timing windows, buffer sizes, and
+  raw visualizer settings.
+- `CaptureTask.*`: GPIO interrupt setup and edge capture.
+- `EdgeRingBuffer.*`: ring buffer shared by capture and decode code.
+- `ManchesterPacketDecoder.*`: timing recovery, Manchester edge
+  classification, preamble/SFD detection, polarity handling, and silence reset.
+- `LedProtocolParser.*`: normal packet payload parser for RGB and indexed
+  frames.
+- `RawAudioRgbFramePusher.*`: optional raw 16x16 RGB visualizer path.
+- `LedFrameGrid.*`: decoded RGB grid storage and frame-ready signaling.
+- `LedDriver.*`: common output-driver dispatch.
+- `LedNeoPixelDriver.*`: Adafruit NeoPixel matrix output.
+- `LedSerialDriver.*`: Serial debug output.
+- `encoder/`: browser frame editor and WAV generator.
+- `encoder-video/`: browser media/video importer and WAV generator.
+
+## Build Notes
+
+This is an Arduino ESP32 sketch. Build/upload it with the Arduino IDE, Arduino
+CLI, or another ESP32 Arduino-compatible workflow.
+
+For NeoPixel output, install the `Adafruit_NeoPixel` library. For Serial-only
+debugging, set:
+
+```cpp
+#define LED_OUTPUT_DRIVER LED_OUTPUT_DRIVER_SERIAL
+```
+
+before the default in `Config.h`, or pass the define through your build system.
 
 ## Current Status
 
-This is an experimental decoder focused on reliable signal ingestion, packet alignment, and LED frame rendering on ESP32. The current implementation is tuned around the observed `0x55` preamble and MSB-first `0xD5` delimiter behavior documented in `decoder.ino`.
-
+This is still an experimental decoder. The current code is focused on robust
+edge ingestion, Manchester timing recovery, packet alignment, and practical LED
+rendering on ESP32. The active implementation is tuned for the observed
+MSB-first `0x55` preamble and `0xD5` delimiter behavior.
