@@ -63,6 +63,20 @@ void ManchesterPacketDecoder::updatePreamblePeriod(uint32_t gapUs) {
   }
 }
 
+void ManchesterPacketDecoder::updateBoundaryPeriod(uint32_t boundaryGapUs) {
+  // A boundary edge between equal data bits lands about half a bit after the
+  // previous mid-bit edge. Use it as a conservative tape-speed tracking sample.
+  const uint32_t sampleQ8 = boundaryGapUs << 9;
+
+  if (bitPeriodQ8 == 0) {
+    bitPeriodQ8 = sampleQ8;
+    periodSamples = 1;
+    return;
+  }
+
+  bitPeriodQ8 = ((bitPeriodQ8 * 31UL) + sampleQ8) >> 5;
+}
+
 void ManchesterPacketDecoder::updateMidPeriod(uint32_t midGapUs) {
   const uint32_t sampleQ8 = midGapUs << 8;
 
@@ -201,6 +215,13 @@ void ManchesterPacketDecoder::processEdge(const EdgeEvent &event) {
   }
 
   if (!timingReady()) {
+    if (gapFromLastEdge < MIN_PREAMBLE_GAP_US) {
+      // Too fast to be tape drift or a valid Manchester transition.
+      lastEdgeUs = event.t_us;
+      lastLevel = event.level;
+      return;
+    }
+
     // During 0x55 preamble, valid mid-bit edges arrive roughly one bit period apart.
     updatePreamblePeriod(gapFromLastEdge);
 
@@ -220,12 +241,31 @@ void ManchesterPacketDecoder::processEdge(const EdgeEvent &event) {
   }
 
   const uint32_t gapFromLastMid = event.t_us - lastMidUs;
+  const uint32_t tooCloseMax = (bitUs * EDGE_TOO_CLOSE_NUM) / EDGE_TOO_CLOSE_DEN;
+  const uint32_t boundaryMin = (bitUs * BOUNDARY_MIN_NUM) / BOUNDARY_MIN_DEN;
+  const uint32_t boundaryMax = (bitUs * BOUNDARY_MAX_NUM) / BOUNDARY_MAX_DEN;
   const uint32_t midMin = (bitUs * MID_MIN_NUM) / MID_MIN_DEN;
   const uint32_t midMax = (bitUs * MID_MAX_NUM) / MID_MAX_DEN;
 
-  if (gapFromLastMid < midMin) {
+  if (gapFromLastMid < tooCloseMax) {
+    // Too fast to be tape drift, a bit boundary, or a mid-bit transition.
+    lastEdgeUs = event.t_us;
+    lastLevel = event.level;
+    return;
+  }
+
+  if (gapFromLastMid >= boundaryMin && gapFromLastMid <= boundaryMax) {
     // Manchester boundary transition between two equal data bits.
-    // Real edge, but not the bit-value transition, so ignore it.
+    // Real edge, but not the bit-value transition, so track timing only.
+    updateBoundaryPeriod(gapFromLastMid);
+    lastEdgeUs = event.t_us;
+    lastLevel = event.level;
+    return;
+  }
+
+  if (gapFromLastMid < midMin) {
+    // Between the valid boundary and mid-bit windows. Keep physical edge state,
+    // but do not let an implausible interval pull the timing estimate around.
     lastEdgeUs = event.t_us;
     lastLevel = event.level;
     return;

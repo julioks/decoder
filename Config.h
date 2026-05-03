@@ -58,7 +58,9 @@ static constexpr uint32_t SILENCE_RESET_US = 50000; // 50 ms
 // Used before calibration is ready.
 // For a 22 kHz preamble edge rate, the preamble edge gap is about 45 us.
 static constexpr uint32_t MIN_PREAMBLE_GAP_US = 8;
-static constexpr uint32_t MAX_PREAMBLE_GAP_US = 2000;
+// Allow slower tape-friendly rates too; 10000 us supports bit rates down to
+// about 100 bps while still requiring a long alternating run and SFD to lock.
+static constexpr uint32_t MAX_PREAMBLE_GAP_US = 10000;
 
 // How much preamble timing is needed before trusting the Manchester phase.
 static constexpr uint8_t MIN_PERIOD_SAMPLES = 8;
@@ -68,8 +70,15 @@ static constexpr uint8_t MIN_PERIOD_SAMPLES = 8;
 static constexpr uint16_t MIN_ALTERNATING_BITS_BEFORE_SFD = 24;
 
 // Manchester edge classification.
+// Too-close transition: shorter than any plausible tape drift or Manchester edge.
 // Boundary transition: about 0.5 bit from last mid-bit transition.
 // Mid-bit transition: about 1.0 bit from last mid-bit transition.
+static constexpr uint32_t EDGE_TOO_CLOSE_NUM = 1; // 1/3 bit period
+static constexpr uint32_t EDGE_TOO_CLOSE_DEN = 3;
+static constexpr uint32_t BOUNDARY_MIN_NUM = 1; // 1/3 bit period
+static constexpr uint32_t BOUNDARY_MIN_DEN = 3;
+static constexpr uint32_t BOUNDARY_MAX_NUM = 2; // 2/3 bit period
+static constexpr uint32_t BOUNDARY_MAX_DEN = 3;
 static constexpr uint32_t MID_MIN_NUM = 3; // 3/4 bit period
 static constexpr uint32_t MID_MIN_DEN = 4;
 static constexpr uint32_t MID_MAX_NUM = 3; // 3/2 bit period

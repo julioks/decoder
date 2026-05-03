@@ -40,6 +40,7 @@ struct ManchesterPacketDecoder {
   bool timingReady() const;
   uint32_t bitPeriodUs() const;
   void updatePreamblePeriod(uint32_t gapUs);
+  void updateBoundaryPeriod(uint32_t boundaryGapUs);
   void updateMidPeriod(uint32_t midGapUs);
   void startSfdDiscard(uint8_t repeatedRawBit);
   void feedPreambleSearchBit(uint8_t rawBit);
