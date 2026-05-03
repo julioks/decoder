@@ -1,0 +1,82 @@
+#pragma once
+
+#include <Arduino.h>
+
+// ============================================================================
+// Settings
+// ============================================================================
+
+static constexpr int CAPTURE_PIN = 27;
+static constexpr uint32_t SERIAL_BAUD = 115200;
+
+// LED output driver selection.
+#define LED_OUTPUT_DRIVER_SERIAL 1
+#define LED_OUTPUT_DRIVER_NEOPIXEL 2
+
+// Serial LED debug output mode.
+#define LED_SERIAL_OUTPUT_FULL_FRAME 1
+#define LED_SERIAL_OUTPUT_FRAME_NUMBER_ONLY 2
+
+// Change this to LED_OUTPUT_DRIVER_NEOPIXEL when the Adafruit_NeoPixel
+// library is installed and the physical 16x16 output is connected.
+#ifndef LED_OUTPUT_DRIVER
+#define LED_OUTPUT_DRIVER LED_OUTPUT_DRIVER_NEOPIXEL
+#endif
+
+// Full-frame text dumps are slow at 115200 baud and can make the decoder fall
+// behind. Frame-number-only mode is a lightweight decode progress indicator.
+#ifndef LED_SERIAL_OUTPUT_MODE
+#define LED_SERIAL_OUTPUT_MODE LED_SERIAL_OUTPUT_FRAME_NUMBER_ONLY
+#endif
+
+static constexpr uint8_t LED_PIN = 12;
+static constexpr uint8_t LED_DRIVER_GRID_WIDTH = 16;
+static constexpr uint8_t LED_DRIVER_GRID_HEIGHT = 16;
+static constexpr uint16_t LED_COUNT = LED_DRIVER_GRID_WIDTH * LED_DRIVER_GRID_HEIGHT;
+
+#define LED_DRIVER_LAYOUT_ROW_MAJOR 1
+#define LED_DRIVER_LAYOUT_ROW_SERPENTINE 2
+#define LED_DRIVER_LAYOUT_COLUMN_MAJOR 3
+#define LED_DRIVER_LAYOUT_COLUMN_SERPENTINE 4
+
+// Your 16x16 panel reports corners like a column-major serpentine matrix:
+// index 0 is top-left, then pixels run down the first column and snake upward
+// on the next column.
+#ifndef LED_DRIVER_LAYOUT
+#define LED_DRIVER_LAYOUT LED_DRIVER_LAYOUT_COLUMN_SERPENTINE
+#endif
+
+// Decoded RGB grid storage.
+// 16384 pixels supports up to 128x128 and uses 49152 bytes for RGB data.
+// 256x256 would need 196608 bytes for RGB data alone, which is too close to
+// the available ESP32 RAM once task stacks and runtime allocations are included.
+static constexpr uint32_t MAX_GRID_PIXELS = 2048;
+
+// Edges separated by this much silence end the current packet.
+static constexpr uint32_t SILENCE_RESET_US = 50000; // 50 ms
+
+// Used before calibration is ready.
+// For a 22 kHz preamble edge rate, the preamble edge gap is about 45 us.
+static constexpr uint32_t MIN_PREAMBLE_GAP_US = 8;
+static constexpr uint32_t MAX_PREAMBLE_GAP_US = 2000;
+
+// How much preamble timing is needed before trusting the Manchester phase.
+static constexpr uint8_t MIN_PERIOD_SAMPLES = 8;
+
+// Require a decent alternating run before accepting the repeated SFD bit.
+// 24 bits = 3 bytes of 0x55 preamble minimum.
+static constexpr uint16_t MIN_ALTERNATING_BITS_BEFORE_SFD = 24;
+
+// Manchester edge classification.
+// Boundary transition: about 0.5 bit from last mid-bit transition.
+// Mid-bit transition: about 1.0 bit from last mid-bit transition.
+static constexpr uint32_t MID_MIN_NUM = 3; // 3/4 bit period
+static constexpr uint32_t MID_MIN_DEN = 4;
+static constexpr uint32_t MID_MAX_NUM = 3; // 3/2 bit period
+static constexpr uint32_t MID_MAX_DEN = 2;
+
+// Capture buffer.
+// 8192 events gives about 372 ms of buffer at 22,000 edges/sec.
+static constexpr uint32_t RING_BITS = 13;
+static constexpr uint32_t RING_SIZE = 1UL << RING_BITS;
+static constexpr uint32_t RING_MASK = RING_SIZE - 1;

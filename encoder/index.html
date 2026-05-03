@@ -1,0 +1,1865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manchester LED Frame Encoder</title>
+  <style>
+    :root {
+      --bg: #111214;
+      --panel: #181a1d;
+      --panel-2: #202328;
+      --panel-3: #272b31;
+      --text: #eef1f4;
+      --muted: #a3abb5;
+      --border: #333942;
+      --accent: #61d2c5;
+      --accent-2: #f1c766;
+      --danger: #ff7d7d;
+      --ok: #78dd91;
+      --shadow: rgba(0, 0, 0, 0.28);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .wrap {
+      width: min(1500px, 100%);
+      margin: 0 auto;
+      padding: 18px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.45rem, 2vw, 2rem);
+      line-height: 1.1;
+      letter-spacing: 0;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1rem;
+      letter-spacing: 0;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: 0.86rem;
+      font-weight: 650;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 330px minmax(420px, 1fr) 390px;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .stack {
+      display: grid;
+      gap: 14px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 12px 30px var(--shadow);
+      padding: 14px;
+    }
+
+    .controls {
+      display: grid;
+      gap: 10px;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .row.three {
+      grid-template-columns: 1fr 1fr 1fr;
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+
+    input,
+    select,
+    textarea,
+    button {
+      min-width: 0;
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    input,
+    select,
+    textarea {
+      padding: 9px 10px;
+      outline: none;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(97, 210, 197, 0.16);
+    }
+
+    input[type="color"] {
+      height: 38px;
+      padding: 3px;
+      cursor: pointer;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 170px;
+      resize: vertical;
+      line-height: 1.4;
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-size: 0.86rem;
+    }
+
+    button {
+      padding: 9px 11px;
+      cursor: pointer;
+      transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    button.primary {
+      background: #21413e;
+      border-color: #468c84;
+    }
+
+    button.warn {
+      background: #40351e;
+      border-color: #806932;
+    }
+
+    button.danger {
+      background: #442427;
+      border-color: #87444a;
+    }
+
+    button.small {
+      padding: 7px 9px;
+      font-size: 0.84rem;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+    }
+
+    .check input {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 0.9rem;
+      min-height: 1.3em;
+      text-align: right;
+    }
+
+    .status.ok {
+      color: var(--ok);
+    }
+
+    .status.error {
+      color: var(--danger);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+    }
+
+    .stat .k {
+      display: block;
+      color: var(--muted);
+      font-size: 0.78rem;
+      margin-bottom: 3px;
+    }
+
+    .stat .v {
+      display: block;
+      font-size: 1rem;
+      font-weight: 650;
+      word-break: break-word;
+    }
+
+    .frameBar {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: end;
+      margin-bottom: 12px;
+    }
+
+    .canvasShell {
+      width: 100%;
+      overflow: auto;
+      background: #0e0f11;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+
+    .canvasShell canvas {
+      display: block;
+      width: min(720px, 100%);
+      aspect-ratio: 1;
+      background: #0b0c0d;
+      border-radius: 4px;
+      image-rendering: pixelated;
+      touch-action: none;
+    }
+
+    #waveCanvas {
+      display: block;
+      width: 100%;
+      height: 220px;
+      background: #0e0f11;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    audio {
+      width: 100%;
+    }
+
+    .paletteGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+      gap: 6px;
+      max-height: 230px;
+      overflow: auto;
+      padding-right: 2px;
+    }
+
+    .swatch {
+      height: 34px;
+      padding: 0;
+      border-radius: 6px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .swatch.selected {
+      border-color: var(--accent-2);
+      box-shadow: 0 0 0 2px rgba(241, 199, 102, 0.28);
+    }
+
+    .swatch span {
+      position: absolute;
+      left: 4px;
+      bottom: 2px;
+      color: white;
+      font-size: 0.7rem;
+      text-shadow: 0 1px 2px black;
+    }
+
+    .updates {
+      display: grid;
+      gap: 8px;
+    }
+
+    .updateRow {
+      display: grid;
+      grid-template-columns: 74px 54px minmax(92px, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    pre {
+      margin: 0;
+      padding: 10px;
+      min-height: 140px;
+      max-height: 280px;
+      overflow: auto;
+      color: #dfe7ec;
+      background: #0e0f11;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.4;
+      font-size: 0.84rem;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 1220px) {
+      .app {
+        grid-template-columns: 330px 1fr;
+      }
+
+      .right {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 780px) {
+      .wrap {
+        padding: 12px;
+      }
+
+      header {
+        display: grid;
+        align-items: start;
+      }
+
+      .status {
+        text-align: left;
+      }
+
+      .app {
+        grid-template-columns: 1fr;
+      }
+
+      .row,
+      .row.three,
+      .frameBar {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Manchester LED frame encoder</h1>
+      <div id="status" class="status">Ready.</div>
+    </header>
+
+    <main class="app">
+      <section class="stack">
+        <section class="panel">
+          <h2>Protocol</h2>
+          <div class="controls">
+            <div class="row three">
+              <label>
+                Width byte
+                <input id="widthByte" type="number" min="0" max="255" step="1" value="8" />
+              </label>
+              <label>
+                Height byte
+                <input id="heightByte" type="number" min="0" max="255" step="1" value="8" />
+              </label>
+              <label>
+                BPP
+                <select id="bpp">
+                  <option value="0">0 RGB</option>
+                  <option value="1">1 indexed</option>
+                  <option value="2" selected>2 indexed</option>
+                  <option value="3">3 indexed</option>
+                  <option value="4">4 indexed</option>
+                  <option value="5">5 indexed</option>
+                  <option value="6">6 indexed</option>
+                  <option value="7">7 indexed</option>
+                  <option value="8">8 indexed</option>
+                </select>
+              </label>
+            </div>
+            <div class="buttons">
+              <button id="applyGridBtn" class="primary">Apply grid</button>
+            </div>
+            <div class="stats">
+              <div class="stat"><span class="k">Actual grid</span><span class="v" id="actualGrid">8 x 8</span></div>
+              <div class="stat"><span class="k">Pixels</span><span class="v" id="pixelCount">64</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="palettePanel" class="panel">
+          <h2>Palette</h2>
+          <div class="controls">
+            <div class="paletteGrid" id="paletteGrid"></div>
+            <div class="row">
+              <label>
+                Initial palette color
+                <input id="basePaletteColor" type="color" value="#ffffff" />
+              </label>
+              <label>
+                Selected index
+                <input id="selectedPaletteIndex" type="number" min="0" max="3" step="1" value="1" />
+              </label>
+            </div>
+            <label>
+              Current frame color
+              <input id="framePaletteColor" type="color" value="#ffffff" />
+            </label>
+          </div>
+        </section>
+
+        <section id="directPaintPanel" class="panel hidden">
+          <h2>RGB Paint</h2>
+          <label>
+            Paint color
+            <input id="directPaintColor" type="color" value="#ffffff" />
+          </label>
+        </section>
+
+        <section id="updatesPanel" class="panel">
+          <h2>Frame Palette Updates</h2>
+          <div class="controls">
+            <div id="paletteUpdates" class="updates"></div>
+            <div class="buttons">
+              <button id="addUpdateBtn">Add update</button>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="stack">
+        <section class="panel">
+          <div class="frameBar">
+            <label>
+              Frame
+              <select id="frameSelect"></select>
+            </label>
+            <div class="buttons">
+              <button id="addFrameBtn">Add</button>
+              <button id="duplicateFrameBtn">Duplicate</button>
+              <button id="deleteFrameBtn" class="danger">Delete</button>
+            </div>
+          </div>
+          <div class="canvasShell">
+            <canvas id="gridCanvas" width="720" height="720"></canvas>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Project JSON</h2>
+          <textarea id="projectJson"></textarea>
+          <div class="buttons">
+            <button id="exportJsonBtn">Export JSON</button>
+            <button id="loadJsonBtn">Load JSON</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="stack right">
+        <section class="panel">
+          <h2>Audio</h2>
+          <div class="controls">
+            <div class="row">
+              <label>
+                Data bit rate
+                <input id="bitRate" type="number" min="1" step="1" value="300" />
+              </label>
+              <label>
+                Sample rate
+                <input id="sampleRate" type="number" min="8000" step="1000" value="44100" />
+              </label>
+            </div>
+            <div class="row">
+              <label>
+                Amplitude
+                <input id="amplitude" type="number" min="0.01" max="1" step="0.01" value="0.75" />
+              </label>
+              <label>
+                Convention
+                <select id="convention">
+                  <option value="ieee">IEEE 802.3</option>
+                  <option value="thomas">Thomas / reverse</option>
+                </select>
+              </label>
+            </div>
+            <div class="row">
+              <label>
+                Start silence ms
+                <input id="startSilence" type="number" min="0" step="10" value="150" />
+              </label>
+              <label>
+                End silence ms
+                <input id="endSilence" type="number" min="0" step="10" value="250" />
+              </label>
+            </div>
+            <div class="row">
+              <label>
+                Preamble 0x55 bytes
+                <input id="preambleCount" type="number" min="0" step="1" value="16" />
+              </label>
+              <label class="check">
+                <input id="includeSync" type="checkbox" checked />
+                Sync byte 0xD5
+              </label>
+            </div>
+            <label class="check">
+              <input id="smoothEdges" type="checkbox" checked />
+              Smooth edges
+            </label>
+            <div class="buttons">
+              <button id="generateBtn" class="primary">Generate audio</button>
+              <button id="playBtn">Play / pause</button>
+              <button id="downloadBtn">Download WAV</button>
+            </div>
+            <audio id="player" controls></audio>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Signal Stats</h2>
+          <div class="stats">
+            <div class="stat"><span class="k">Frames</span><span class="v" id="frameCount">1</span></div>
+            <div class="stat"><span class="k">Protocol bits</span><span class="v" id="protocolBits">0</span></div>
+            <div class="stat"><span class="k">Tail bits</span><span class="v" id="tailBits">0</span></div>
+            <div class="stat"><span class="k">Signal bits</span><span class="v" id="totalBits">0</span></div>
+            <div class="stat"><span class="k">Duration</span><span class="v" id="duration">0 s</span></div>
+            <div class="stat"><span class="k">Samples</span><span class="v" id="sampleCount">0</span></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Waveform</h2>
+          <canvas id="waveCanvas" width="900" height="240"></canvas>
+        </section>
+
+        <section class="panel">
+          <h2>Bit Preview</h2>
+          <pre id="preview">Nothing generated yet.</pre>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const MAX_GRID_PIXELS = 16384;
+
+    const el = {
+      status: document.getElementById('status'),
+      widthByte: document.getElementById('widthByte'),
+      heightByte: document.getElementById('heightByte'),
+      bpp: document.getElementById('bpp'),
+      applyGridBtn: document.getElementById('applyGridBtn'),
+      actualGrid: document.getElementById('actualGrid'),
+      pixelCount: document.getElementById('pixelCount'),
+      palettePanel: document.getElementById('palettePanel'),
+      paletteGrid: document.getElementById('paletteGrid'),
+      basePaletteColor: document.getElementById('basePaletteColor'),
+      framePaletteColor: document.getElementById('framePaletteColor'),
+      selectedPaletteIndex: document.getElementById('selectedPaletteIndex'),
+      directPaintPanel: document.getElementById('directPaintPanel'),
+      directPaintColor: document.getElementById('directPaintColor'),
+      updatesPanel: document.getElementById('updatesPanel'),
+      paletteUpdates: document.getElementById('paletteUpdates'),
+      addUpdateBtn: document.getElementById('addUpdateBtn'),
+      frameSelect: document.getElementById('frameSelect'),
+      addFrameBtn: document.getElementById('addFrameBtn'),
+      duplicateFrameBtn: document.getElementById('duplicateFrameBtn'),
+      deleteFrameBtn: document.getElementById('deleteFrameBtn'),
+      gridCanvas: document.getElementById('gridCanvas'),
+      projectJson: document.getElementById('projectJson'),
+      exportJsonBtn: document.getElementById('exportJsonBtn'),
+      loadJsonBtn: document.getElementById('loadJsonBtn'),
+      bitRate: document.getElementById('bitRate'),
+      sampleRate: document.getElementById('sampleRate'),
+      amplitude: document.getElementById('amplitude'),
+      convention: document.getElementById('convention'),
+      startSilence: document.getElementById('startSilence'),
+      endSilence: document.getElementById('endSilence'),
+      preambleCount: document.getElementById('preambleCount'),
+      includeSync: document.getElementById('includeSync'),
+      smoothEdges: document.getElementById('smoothEdges'),
+      generateBtn: document.getElementById('generateBtn'),
+      playBtn: document.getElementById('playBtn'),
+      downloadBtn: document.getElementById('downloadBtn'),
+      player: document.getElementById('player'),
+      frameCount: document.getElementById('frameCount'),
+      protocolBits: document.getElementById('protocolBits'),
+      tailBits: document.getElementById('tailBits'),
+      totalBits: document.getElementById('totalBits'),
+      duration: document.getElementById('duration'),
+      sampleCount: document.getElementById('sampleCount'),
+      waveCanvas: document.getElementById('waveCanvas'),
+      preview: document.getElementById('preview'),
+    };
+
+    const state = {
+      widthByte: 8,
+      heightByte: 8,
+      bpp: 2,
+      palette: [],
+      frames: [],
+      currentFrame: 0,
+      selectedPaletteIndex: 1,
+      directPaintColor: { r: 255, g: 255, b: 255 },
+    };
+
+    let currentBlobUrl = null;
+    let currentBlob = null;
+    let currentMeta = null;
+    let painting = false;
+
+    function setStatus(message, type = '') {
+      el.status.textContent = message;
+      el.status.className = `status ${type}`.trim();
+    }
+
+    function clamp(v, lo, hi) {
+      return Math.max(lo, Math.min(hi, v));
+    }
+
+    function clampInt(value, lo, hi, fallback) {
+      const parsed = parseInt(value, 10);
+      if (!Number.isFinite(parsed)) return fallback;
+      return clamp(parsed, lo, hi);
+    }
+
+    function actualDim(byteValue) {
+      return byteValue === 0 ? 1 : byteValue;
+    }
+
+    function actualWidth() {
+      return actualDim(state.widthByte);
+    }
+
+    function actualHeight() {
+      return actualDim(state.heightByte);
+    }
+
+    function pixelCount() {
+      return actualWidth() * actualHeight();
+    }
+
+    function paletteCount() {
+      return state.bpp > 0 ? (1 << state.bpp) : 0;
+    }
+
+    function copyRgb(color) {
+      return { r: color.r & 255, g: color.g & 255, b: color.b & 255 };
+    }
+
+    function rgbToHex(color) {
+      const r = color.r.toString(16).padStart(2, '0');
+      const g = color.g.toString(16).padStart(2, '0');
+      const b = color.b.toString(16).padStart(2, '0');
+      return `#${r}${g}${b}`;
+    }
+
+    function hexToRgb(hex) {
+      const cleaned = String(hex || '').trim().replace(/^#/, '');
+      if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+        return { r: 0, g: 0, b: 0 };
+      }
+
+      return {
+        r: parseInt(cleaned.slice(0, 2), 16),
+        g: parseInt(cleaned.slice(2, 4), 16),
+        b: parseInt(cleaned.slice(4, 6), 16),
+      };
+    }
+
+    function normalizeHexColor(value) {
+      const cleaned = String(value || '').trim().replace(/^#/, '');
+      if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+        return null;
+      }
+
+      return `#${cleaned.toLowerCase()}`;
+    }
+
+    function hslToRgb(h, s, l) {
+      const c = (1 - Math.abs(2 * l - 1)) * s;
+      const hp = h / 60;
+      const x = c * (1 - Math.abs((hp % 2) - 1));
+      let r1 = 0;
+      let g1 = 0;
+      let b1 = 0;
+
+      if (hp >= 0 && hp < 1) {
+        r1 = c; g1 = x;
+      } else if (hp < 2) {
+        r1 = x; g1 = c;
+      } else if (hp < 3) {
+        g1 = c; b1 = x;
+      } else if (hp < 4) {
+        g1 = x; b1 = c;
+      } else if (hp < 5) {
+        r1 = x; b1 = c;
+      } else {
+        r1 = c; b1 = x;
+      }
+
+      const m = l - c / 2;
+      return {
+        r: Math.round((r1 + m) * 255),
+        g: Math.round((g1 + m) * 255),
+        b: Math.round((b1 + m) * 255),
+      };
+    }
+
+    function defaultPaletteEntry(index, count) {
+      if (index === 0) return { r: 0, g: 0, b: 0 };
+      if (count === 2) return { r: 255, g: 255, b: 255 };
+      const hue = ((index - 1) * 300) / Math.max(1, count - 1);
+      return hslToRgb(hue, 0.78, 0.55);
+    }
+
+    function ensurePaletteSize() {
+      const count = paletteCount();
+      if (count === 0) return;
+
+      while (state.palette.length < count) {
+        state.palette.push(defaultPaletteEntry(state.palette.length, count));
+      }
+
+      if (state.palette.length > count) {
+        state.palette.length = count;
+      }
+
+      state.selectedPaletteIndex = clamp(state.selectedPaletteIndex, 0, count - 1);
+    }
+
+    function blankFrame() {
+      const n = pixelCount();
+      return {
+        pixels: Array(n).fill(0),
+        colors: Array.from({ length: n }, () => ({ r: 0, g: 0, b: 0 })),
+        paletteUpdates: [],
+      };
+    }
+
+    function resizeIndexedPixels(oldPixels, oldW, oldH, newW, newH) {
+      const out = Array(newW * newH).fill(0);
+      const copyW = Math.min(oldW, newW);
+      const copyH = Math.min(oldH, newH);
+
+      for (let y = 0; y < copyH; y++) {
+        for (let x = 0; x < copyW; x++) {
+          out[y * newW + x] = oldPixels[y * oldW + x] || 0;
+        }
+      }
+
+      return out;
+    }
+
+    function resizeRgbPixels(oldColors, oldW, oldH, newW, newH) {
+      const out = Array.from({ length: newW * newH }, () => ({ r: 0, g: 0, b: 0 }));
+      const copyW = Math.min(oldW, newW);
+      const copyH = Math.min(oldH, newH);
+
+      for (let y = 0; y < copyH; y++) {
+        for (let x = 0; x < copyW; x++) {
+          const source = oldColors[y * oldW + x] || { r: 0, g: 0, b: 0 };
+          out[y * newW + x] = copyRgb(source);
+        }
+      }
+
+      return out;
+    }
+
+    function normalizeFrames() {
+      if (state.frames.length === 0) {
+        state.frames.push(blankFrame());
+      }
+
+      const n = pixelCount();
+      const maxIndex = Math.max(0, paletteCount() - 1);
+
+      for (const frame of state.frames) {
+        if (!Array.isArray(frame.pixels)) frame.pixels = [];
+        if (!Array.isArray(frame.colors)) frame.colors = [];
+        if (!Array.isArray(frame.paletteUpdates)) frame.paletteUpdates = [];
+
+        while (frame.pixels.length < n) frame.pixels.push(0);
+        if (frame.pixels.length > n) frame.pixels.length = n;
+        frame.pixels = frame.pixels.map(v => clampInt(v, 0, maxIndex, 0));
+
+        while (frame.colors.length < n) frame.colors.push({ r: 0, g: 0, b: 0 });
+        if (frame.colors.length > n) frame.colors.length = n;
+        frame.colors = frame.colors.map(copyRgb);
+
+        const sourceUpdates = frame.paletteUpdates.slice(0, 255);
+        frame.paletteUpdates.length = 0;
+
+        for (const update of sourceUpdates) {
+          update.index = clampInt(update.index, 0, maxIndex, 0);
+          update.color = copyRgb(update.color || { r: 0, g: 0, b: 0 });
+
+          const duplicateIndex = frame.paletteUpdates.findIndex(candidate => candidate.index === update.index);
+          if (duplicateIndex >= 0) {
+            frame.paletteUpdates[duplicateIndex].color = copyRgb(update.color);
+          } else {
+            frame.paletteUpdates.push(update);
+          }
+        }
+      }
+
+      state.currentFrame = clamp(state.currentFrame, 0, state.frames.length - 1);
+    }
+
+    function currentFrame() {
+      normalizeFrames();
+      return state.frames[state.currentFrame];
+    }
+
+    function syncSelectedPaletteIndexFromInput() {
+      if (state.bpp === 0) {
+        return 0;
+      }
+
+      state.selectedPaletteIndex = clampInt(
+        el.selectedPaletteIndex.value,
+        0,
+        paletteCount() - 1,
+        state.selectedPaletteIndex
+      );
+      return state.selectedPaletteIndex;
+    }
+
+    function paletteForFrame(frameIndex) {
+      const count = paletteCount();
+      const palette = state.palette.slice(0, count).map(copyRgb);
+
+      for (let i = 0; i <= frameIndex && i < state.frames.length; i++) {
+        for (const update of state.frames[i].paletteUpdates || []) {
+          if (update.index >= 0 && update.index < count) {
+            palette[update.index] = copyRgb(update.color);
+          }
+        }
+      }
+
+      return palette;
+    }
+
+    function findPaletteUpdate(frame, index) {
+      return frame.paletteUpdates.find(update => update.index === index);
+    }
+
+    function setCurrentFramePaletteColor(index, color, renderUpdates = true) {
+      if (state.bpp === 0) return;
+
+      const frame = currentFrame();
+      const boundedIndex = clampInt(index, 0, paletteCount() - 1, 0);
+      const existing = findPaletteUpdate(frame, boundedIndex);
+
+      if (existing) {
+        existing.color = copyRgb(color);
+      } else if (frame.paletteUpdates.length < 255) {
+        frame.paletteUpdates.push({
+          index: boundedIndex,
+          color: copyRgb(color),
+        });
+      } else {
+        setStatus('A frame can encode at most 255 palette updates.', 'error');
+        return;
+      }
+
+      drawGrid();
+      renderPalette();
+      if (renderUpdates) {
+        renderPaletteUpdates();
+      }
+    }
+
+    function nearestPaletteIndex(color, palette) {
+      let bestIndex = 0;
+      let bestDistance = Infinity;
+
+      for (let i = 0; i < palette.length; i++) {
+        const dr = color.r - palette[i].r;
+        const dg = color.g - palette[i].g;
+        const db = color.b - palette[i].b;
+        const distance = dr * dr + dg * dg + db * db;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = i;
+        }
+      }
+
+      return bestIndex;
+    }
+
+    function applyGrid() {
+      const oldW = actualWidth();
+      const oldH = actualHeight();
+      const newWidthByte = clampInt(el.widthByte.value, 0, 255, state.widthByte);
+      const newHeightByte = clampInt(el.heightByte.value, 0, 255, state.heightByte);
+      const newW = actualDim(newWidthByte);
+      const newH = actualDim(newHeightByte);
+
+      if (newW * newH > MAX_GRID_PIXELS) {
+        el.widthByte.value = state.widthByte;
+        el.heightByte.value = state.heightByte;
+        setStatus(`Grid is too large. Max is ${MAX_GRID_PIXELS} pixels.`, 'error');
+        return;
+      }
+
+      state.widthByte = newWidthByte;
+      state.heightByte = newHeightByte;
+
+      for (const frame of state.frames) {
+        frame.pixels = resizeIndexedPixels(frame.pixels || [], oldW, oldH, newW, newH);
+        frame.colors = resizeRgbPixels(frame.colors || [], oldW, oldH, newW, newH);
+      }
+
+      normalizeFrames();
+      renderAll();
+      setStatus('Grid updated.', 'ok');
+    }
+
+    function applyBpp() {
+      const nextBpp = clampInt(el.bpp.value, 0, 8, state.bpp);
+      if (nextBpp === state.bpp) return;
+
+      const oldBpp = state.bpp;
+
+      if (oldBpp > 0 && nextBpp === 0) {
+        for (let i = 0; i < state.frames.length; i++) {
+          const palette = paletteForFrame(i);
+          state.frames[i].colors = state.frames[i].pixels.map(index => copyRgb(palette[index] || { r: 0, g: 0, b: 0 }));
+        }
+      }
+
+      state.bpp = nextBpp;
+      ensurePaletteSize();
+
+      if (oldBpp === 0 && nextBpp > 0) {
+        const palette = state.palette.slice(0, paletteCount());
+        for (const frame of state.frames) {
+          frame.pixels = frame.colors.map(color => nearestPaletteIndex(color, palette));
+        }
+      }
+
+      normalizeFrames();
+      renderAll();
+      setStatus('BPP updated.', 'ok');
+    }
+
+    function renderFrameSelect() {
+      el.frameSelect.innerHTML = '';
+
+      state.frames.forEach((_, index) => {
+        const option = document.createElement('option');
+        option.value = String(index);
+        option.textContent = `Frame ${index + 1}`;
+        el.frameSelect.appendChild(option);
+      });
+
+      el.frameSelect.value = String(state.currentFrame);
+      el.deleteFrameBtn.disabled = state.frames.length <= 1;
+    }
+
+    function renderPalette() {
+      const indexed = state.bpp > 0;
+      el.palettePanel.classList.toggle('hidden', !indexed);
+      el.directPaintPanel.classList.toggle('hidden', indexed);
+      el.updatesPanel.classList.toggle('hidden', !indexed);
+
+      if (!indexed) {
+        return;
+      }
+
+      const effectivePalette = paletteForFrame(state.currentFrame);
+      const count = paletteCount();
+      el.paletteGrid.innerHTML = '';
+      el.selectedPaletteIndex.max = String(Math.max(0, count - 1));
+      el.selectedPaletteIndex.value = String(state.selectedPaletteIndex);
+      el.basePaletteColor.value = rgbToHex(state.palette[state.selectedPaletteIndex] || { r: 0, g: 0, b: 0 });
+      el.framePaletteColor.value = rgbToHex(effectivePalette[state.selectedPaletteIndex] || { r: 0, g: 0, b: 0 });
+
+      for (let i = 0; i < count; i++) {
+        const button = document.createElement('button');
+        button.className = `swatch ${i === state.selectedPaletteIndex ? 'selected' : ''}`;
+        button.style.background = rgbToHex(effectivePalette[i]);
+        button.title = `Index ${i}`;
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          state.selectedPaletteIndex = i;
+          renderAll();
+        });
+
+        const label = document.createElement('span');
+        label.textContent = String(i);
+        button.appendChild(label);
+        el.paletteGrid.appendChild(button);
+      }
+    }
+
+    function renderPaletteUpdates() {
+      el.paletteUpdates.innerHTML = '';
+
+      if (state.bpp === 0) return;
+
+      const frame = currentFrame();
+      const count = paletteCount();
+
+      if (frame.paletteUpdates.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'muted';
+        empty.textContent = 'No palette updates for this frame.';
+        el.paletteUpdates.appendChild(empty);
+        return;
+      }
+
+      frame.paletteUpdates.forEach((update, rowIndex) => {
+        const row = document.createElement('div');
+        row.className = 'updateRow';
+
+        const indexInput = document.createElement('select');
+        for (let i = 0; i < count; i++) {
+          const option = document.createElement('option');
+          option.value = String(i);
+          option.textContent = String(i);
+          indexInput.appendChild(option);
+        }
+        indexInput.value = String(update.index);
+        indexInput.addEventListener('change', () => {
+          const nextIndex = clampInt(indexInput.value, 0, count - 1, update.index);
+          const duplicateIndex = frame.paletteUpdates.findIndex((candidate, index) => {
+            return index !== rowIndex && candidate.index === nextIndex;
+          });
+
+          if (duplicateIndex >= 0) {
+            frame.paletteUpdates[duplicateIndex].color = copyRgb(update.color);
+            frame.paletteUpdates.splice(rowIndex, 1);
+          } else {
+            update.index = nextIndex;
+          }
+
+          renderAll();
+        });
+
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.value = rgbToHex(update.color);
+        colorInput.title = 'Palette update color';
+
+        const hexInput = document.createElement('input');
+        hexInput.type = 'text';
+        hexInput.value = rgbToHex(update.color);
+        hexInput.placeholder = '#rrggbb';
+
+        function setUpdateColor(hex) {
+          update.color = hexToRgb(hex);
+          colorInput.value = hex;
+          hexInput.value = hex;
+          drawGrid();
+          renderPalette();
+        }
+
+        let colorPickerStartHex = colorInput.value;
+        colorInput.addEventListener('focus', () => {
+          colorPickerStartHex = colorInput.value;
+        });
+        colorInput.addEventListener('pointerdown', () => {
+          colorPickerStartHex = colorInput.value;
+        });
+        colorInput.addEventListener('input', () => {
+          setUpdateColor(colorInput.value);
+        });
+        colorInput.addEventListener('change', () => {
+          const currentHex = rgbToHex(update.color);
+          if (colorInput.value === colorPickerStartHex && currentHex !== colorPickerStartHex) {
+            colorInput.value = currentHex;
+            hexInput.value = currentHex;
+            return;
+          }
+
+          setUpdateColor(colorInput.value);
+        });
+        hexInput.addEventListener('input', () => {
+          const normalized = normalizeHexColor(hexInput.value);
+          if (normalized) {
+            setUpdateColor(normalized);
+          }
+        });
+        hexInput.addEventListener('change', () => {
+          const normalized = normalizeHexColor(hexInput.value);
+          if (normalized) {
+            setUpdateColor(normalized);
+          } else {
+            hexInput.value = rgbToHex(update.color);
+          }
+        });
+
+        const deleteButton = document.createElement('button');
+        deleteButton.type = 'button';
+        deleteButton.className = 'small danger';
+        deleteButton.textContent = 'Delete';
+        deleteButton.addEventListener('click', () => {
+          frame.paletteUpdates.splice(rowIndex, 1);
+          renderAll();
+        });
+
+        row.appendChild(indexInput);
+        row.appendChild(colorInput);
+        row.appendChild(hexInput);
+        row.appendChild(deleteButton);
+        el.paletteUpdates.appendChild(row);
+      });
+    }
+
+    function gridLayout() {
+      const canvas = el.gridCanvas;
+      const w = actualWidth();
+      const h = actualHeight();
+      const pad = 8;
+      const availableW = canvas.width - pad * 2;
+      const availableH = canvas.height - pad * 2;
+      const scale = Math.max(1, Math.floor(Math.min(availableW / w, availableH / h)));
+      const gridW = scale * w;
+      const gridH = scale * h;
+      return {
+        x: Math.floor((canvas.width - gridW) / 2),
+        y: Math.floor((canvas.height - gridH) / 2),
+        cell: scale,
+        gridW,
+        gridH,
+      };
+    }
+
+    function drawGrid() {
+      const canvas = el.gridCanvas;
+      const ctx = canvas.getContext('2d');
+      const w = actualWidth();
+      const h = actualHeight();
+      const frame = currentFrame();
+      const layout = gridLayout();
+      const effectivePalette = state.bpp > 0 ? paletteForFrame(state.currentFrame) : null;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0b0c0d';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const index = y * w + x;
+          const color = state.bpp > 0
+            ? effectivePalette[frame.pixels[index]] || { r: 0, g: 0, b: 0 }
+            : frame.colors[index] || { r: 0, g: 0, b: 0 };
+          ctx.fillStyle = rgbToHex(color);
+          ctx.fillRect(
+            layout.x + x * layout.cell,
+            layout.y + y * layout.cell,
+            layout.cell,
+            layout.cell
+          );
+        }
+      }
+
+      if (layout.cell >= 7) {
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= w; x++) {
+          const px = layout.x + x * layout.cell + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(px, layout.y);
+          ctx.lineTo(px, layout.y + layout.gridH);
+          ctx.stroke();
+        }
+        for (let y = 0; y <= h; y++) {
+          const py = layout.y + y * layout.cell + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(layout.x, py);
+          ctx.lineTo(layout.x + layout.gridW, py);
+          ctx.stroke();
+        }
+      }
+
+      ctx.strokeStyle = '#59616c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(layout.x, layout.y, layout.gridW, layout.gridH);
+    }
+
+    function paintFromEvent(event) {
+      const rect = el.gridCanvas.getBoundingClientRect();
+      const scaleX = el.gridCanvas.width / rect.width;
+      const scaleY = el.gridCanvas.height / rect.height;
+      const x = (event.clientX - rect.left) * scaleX;
+      const y = (event.clientY - rect.top) * scaleY;
+      const layout = gridLayout();
+      const gx = Math.floor((x - layout.x) / layout.cell);
+      const gy = Math.floor((y - layout.y) / layout.cell);
+
+      if (gx < 0 || gy < 0 || gx >= actualWidth() || gy >= actualHeight()) {
+        return;
+      }
+
+      const frame = currentFrame();
+      const index = gy * actualWidth() + gx;
+
+      if (state.bpp > 0) {
+        frame.pixels[index] = state.selectedPaletteIndex;
+      } else {
+        frame.colors[index] = copyRgb(state.directPaintColor);
+      }
+
+      drawGrid();
+    }
+
+    function addFrame() {
+      state.frames.push(blankFrame());
+      state.currentFrame = state.frames.length - 1;
+      renderAll();
+      setStatus('Frame added.', 'ok');
+    }
+
+    function duplicateFrame() {
+      const source = currentFrame();
+      state.frames.splice(state.currentFrame + 1, 0, {
+        pixels: source.pixels.slice(),
+        colors: source.colors.map(copyRgb),
+        paletteUpdates: source.paletteUpdates.map(update => ({
+          index: update.index,
+          color: copyRgb(update.color),
+        })),
+      });
+      state.currentFrame++;
+      renderAll();
+      setStatus('Frame duplicated.', 'ok');
+    }
+
+    function deleteFrame() {
+      if (state.frames.length <= 1) {
+        state.frames[0] = blankFrame();
+        renderAll();
+        return;
+      }
+
+      state.frames.splice(state.currentFrame, 1);
+      state.currentFrame = clamp(state.currentFrame, 0, state.frames.length - 1);
+      renderAll();
+      setStatus('Frame deleted.', 'ok');
+    }
+
+    function addPaletteUpdate() {
+      if (state.bpp === 0) return;
+      const frame = currentFrame();
+      const index = syncSelectedPaletteIndexFromInput();
+      const existing = frame.paletteUpdates.find(update => update.index === index);
+      if (existing) {
+        renderAll();
+        setStatus(`Frame already has an update for palette index ${index}.`, 'ok');
+        return;
+      }
+
+      if (frame.paletteUpdates.length >= 255) {
+        setStatus('A frame can encode at most 255 palette updates.', 'error');
+        return;
+      }
+
+      const effectivePalette = paletteForFrame(state.currentFrame);
+      frame.paletteUpdates.push({
+        index,
+        color: copyRgb(effectivePalette[index] || { r: 0, g: 0, b: 0 }),
+      });
+      renderAll();
+      setStatus('Palette update added.', 'ok');
+    }
+
+    function pushByteBits(bits, byte) {
+      const value = byte & 255;
+      for (let bit = 7; bit >= 0; bit--) {
+        bits.push((value >> bit) & 1);
+      }
+    }
+
+    function pushValueBits(bits, value, count) {
+      for (let bit = count - 1; bit >= 0; bit--) {
+        bits.push((value >> bit) & 1);
+      }
+    }
+
+    function buildProtocolBits() {
+      normalizeFrames();
+
+      const bits = [];
+      pushByteBits(bits, state.widthByte);
+      pushByteBits(bits, state.heightByte);
+      pushByteBits(bits, state.bpp);
+
+      if (state.bpp === 0) {
+        for (const frame of state.frames) {
+          for (const color of frame.colors) {
+            pushByteBits(bits, color.r);
+            pushByteBits(bits, color.g);
+            pushByteBits(bits, color.b);
+          }
+        }
+        return bits;
+      }
+
+      const count = paletteCount();
+      for (let i = 0; i < count; i++) {
+        const color = state.palette[i] || { r: 0, g: 0, b: 0 };
+        pushByteBits(bits, color.r);
+        pushByteBits(bits, color.g);
+        pushByteBits(bits, color.b);
+      }
+
+      for (const frame of state.frames) {
+        const updates = (frame.paletteUpdates || []).slice(0, 255);
+        bits.push(updates.length > 0 ? 1 : 0);
+
+        if (updates.length > 0) {
+          pushByteBits(bits, updates.length);
+          for (const update of updates) {
+            pushByteBits(bits, update.index);
+            pushByteBits(bits, update.color.r);
+            pushByteBits(bits, update.color.g);
+            pushByteBits(bits, update.color.b);
+          }
+        }
+
+        for (const index of frame.pixels) {
+          pushValueBits(bits, index, state.bpp);
+        }
+      }
+
+      return bits;
+    }
+
+    function buildSignalBits() {
+      const protocolBits = buildProtocolBits();
+      const preambleCount = Math.max(0, clampInt(el.preambleCount.value, 0, 10000, 16));
+      const includeSync = el.includeSync.checked;
+      const bits = [];
+
+      for (let i = 0; i < preambleCount; i++) {
+        pushByteBits(bits, 0x55);
+      }
+
+      if (includeSync) {
+        pushByteBits(bits, 0xD5);
+      }
+
+      bits.push(...protocolBits);
+      return { bits, protocolBits, preambleCount, includeSync };
+    }
+
+    function manchesterHalfLevels(bits, convention) {
+      const out = [];
+      for (const bit of bits) {
+        if (convention === 'ieee') {
+          out.push(bit === 0 ? -1 : +1);
+          out.push(bit === 0 ? +1 : -1);
+        } else {
+          out.push(bit === 0 ? +1 : -1);
+          out.push(bit === 0 ? -1 : +1);
+        }
+      }
+      return out;
+    }
+
+    function formatSeconds(sec) {
+      if (sec < 1) return `${sec.toFixed(3)} s`;
+      if (sec < 10) return `${sec.toFixed(2)} s`;
+      if (sec < 100) return `${sec.toFixed(1)} s`;
+      return `${sec.toFixed(0)} s`;
+    }
+
+    function generatePcm() {
+      const bitRate = parseFloat(el.bitRate.value);
+      const sampleRate = parseInt(el.sampleRate.value, 10);
+      const amplitude = clamp(parseFloat(el.amplitude.value), 0.01, 1.0);
+      const startSilenceMs = Math.max(0, parseFloat(el.startSilence.value) || 0);
+      const endSilenceMs = Math.max(0, parseFloat(el.endSilence.value) || 0);
+      const convention = el.convention.value;
+      const smoothEdges = el.smoothEdges.checked;
+
+      if (!Number.isFinite(bitRate) || bitRate <= 0) throw new Error('Bit rate must be greater than 0.');
+      if (!Number.isFinite(sampleRate) || sampleRate < 8000) throw new Error('Sample rate must be at least 8000 Hz.');
+      if (sampleRate < bitRate * 8) throw new Error('Sample rate is too low for that bit rate.');
+
+      const stream = buildSignalBits();
+      if (stream.bits.length === 0) throw new Error('Nothing to encode.');
+
+      const halfLevels = manchesterHalfLevels(stream.bits, convention);
+      const halfBitDur = 1 / (bitRate * 2);
+      const startSilenceSec = startSilenceMs / 1000;
+      const endSilenceSec = endSilenceMs / 1000;
+      const dataDur = halfLevels.length * halfBitDur;
+      const totalDur = startSilenceSec + dataDur + endSilenceSec;
+      const totalSamples = Math.max(1, Math.ceil(totalDur * sampleRate));
+      const samples = new Float32Array(totalSamples);
+      const startTime = startSilenceSec;
+      const endDataTime = startSilenceSec + dataDur;
+      const rampSamples = smoothEdges ? Math.max(1, Math.round(sampleRate * Math.min(halfBitDur * 0.15, 0.00035))) : 0;
+
+      for (let i = 0; i < totalSamples; i++) {
+        const t = i / sampleRate;
+        let v = 0;
+
+        if (t >= startTime && t < endDataTime) {
+          const dataT = t - startTime;
+          const halfIndex = Math.min(halfLevels.length - 1, Math.floor(dataT / halfBitDur));
+          v = halfLevels[halfIndex] * amplitude;
+
+          if (rampSamples > 0) {
+            const sampleInHalf = Math.floor((dataT - halfIndex * halfBitDur) * sampleRate);
+            if (sampleInHalf < rampSamples && halfIndex > 0) {
+              const prev = halfLevels[halfIndex - 1] * amplitude;
+              const mix = sampleInHalf / rampSamples;
+              v = prev + (v - prev) * mix;
+            }
+          }
+        }
+
+        samples[i] = v;
+      }
+
+      return {
+        samples,
+        sampleRate,
+        bits: stream.bits,
+        protocolBits: stream.protocolBits,
+        halfLevels,
+        meta: {
+          bitRate,
+          sampleRate,
+          amplitude,
+          totalBits: stream.bits.length,
+          protocolBits: stream.protocolBits.length,
+          tailBits: stream.protocolBits.length % 8,
+          totalSamples,
+          totalDuration: totalDur,
+          preambleCount: stream.preambleCount,
+          includeSync: stream.includeSync,
+          convention,
+          frames: state.frames.length,
+        },
+      };
+    }
+
+    function pcmToWavBlob(samples, sampleRate) {
+      const numChannels = 1;
+      const bitsPerSample = 16;
+      const blockAlign = numChannels * bitsPerSample / 8;
+      const byteRate = sampleRate * blockAlign;
+      const dataSize = samples.length * 2;
+      const buffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buffer);
+
+      function writeString(offset, str) {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      }
+
+      writeString(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeString(8, 'WAVE');
+      writeString(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitsPerSample, true);
+      writeString(36, 'data');
+      view.setUint32(40, dataSize, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        offset += 2;
+      }
+
+      return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    function bitsToHex(bits, maxBytes = 96) {
+      const fullBytes = Math.floor(bits.length / 8);
+      const limit = Math.min(fullBytes, maxBytes);
+      const out = [];
+
+      for (let i = 0; i < limit; i++) {
+        let value = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          value = (value << 1) | bits[i * 8 + bit];
+        }
+        out.push(value.toString(16).padStart(2, '0'));
+      }
+
+      return `${out.join(' ')}${fullBytes > maxBytes ? ' ...' : ''}`;
+    }
+
+    function bitsPreview(bits, maxBits = 192) {
+      const shown = bits.slice(0, maxBits).join('');
+      return `${shown}${bits.length > maxBits ? ' ...' : ''}`;
+    }
+
+    function updateAudioUi(result) {
+      const { samples, meta, protocolBits, bits, halfLevels } = result;
+      el.frameCount.textContent = String(meta.frames);
+      el.protocolBits.textContent = meta.protocolBits.toString();
+      el.tailBits.textContent = meta.tailBits.toString();
+      el.totalBits.textContent = meta.totalBits.toString();
+      el.duration.textContent = formatSeconds(meta.totalDuration);
+      el.sampleCount.textContent = meta.totalSamples.toLocaleString();
+
+      const fullProtocolBytes = Math.floor(protocolBits.length / 8);
+      const tail = protocolBits.slice(fullProtocolBytes * 8).join('');
+      const mode = state.bpp === 0 ? 'direct RGB' : `${paletteCount()} color indexed`;
+      el.preview.textContent =
+`Protocol: ${actualWidth()}x${actualHeight()}, bpp ${state.bpp}, ${mode}
+Frames: ${state.frames.length}
+Protocol bits: ${protocolBits.length}
+Full protocol bytes: ${fullProtocolBytes}
+Protocol tail bits: ${tail || 'none'}
+
+Protocol bytes:
+${bitsToHex(protocolBits, 120)}
+
+Protocol bit preview:
+${bitsPreview(protocolBits)}
+
+Full signal bit preview:
+${bitsPreview(bits)}
+
+Manchester half-level preview:
+${halfLevels.slice(0, 64).map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevels.length > 64 ? ' ...' : ''}`;
+
+      drawWave(samples, meta.sampleRate);
+    }
+
+    function drawWave(samples, sampleRate) {
+      const canvas = el.waveCanvas;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#0e0f11';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 8; i++) {
+        const y = (h / 8) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(97, 210, 197, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      const previewSamples = Math.min(samples.length, Math.max(2000, Math.round(sampleRate * 0.08)));
+      for (let x = 0; x < w; x++) {
+        const idx = Math.min(previewSamples - 1, Math.floor((x / Math.max(1, w - 1)) * previewSamples));
+        const v = samples[idx];
+        const y = h / 2 - v * (h * 0.38);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(241, 199, 102, 0.75)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+    }
+
+    function generate() {
+      try {
+        setStatus('Generating audio...');
+        const result = generatePcm();
+        const wavBlob = pcmToWavBlob(result.samples, result.sampleRate);
+
+        if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+        currentBlobUrl = URL.createObjectURL(wavBlob);
+        currentBlob = wavBlob;
+        currentMeta = result.meta;
+
+        el.player.src = currentBlobUrl;
+        updateAudioUi(result);
+        setStatus(`Generated ${result.meta.totalBits} Manchester data bits.`, 'ok');
+        return true;
+      } catch (err) {
+        console.error(err);
+        setStatus(err.message || String(err), 'error');
+        return false;
+      }
+    }
+
+    function downloadCurrent() {
+      if (!generate()) return;
+      if (!currentBlob) return;
+
+      const a = document.createElement('a');
+      const safeRate = currentMeta ? currentMeta.bitRate.toFixed(0) : 'rate';
+      a.href = currentBlobUrl;
+      a.download = `led_manchester_${actualWidth()}x${actualHeight()}_${state.frames.length}f_${safeRate}bps.wav`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function togglePlayback() {
+      if (el.player.paused) {
+        if (!generate()) return;
+        el.player.play();
+      } else {
+        el.player.pause();
+      }
+    }
+
+    function projectToObject() {
+      const obj = {
+        width: state.widthByte,
+        height: state.heightByte,
+        bpp: state.bpp,
+        frames: [],
+      };
+
+      if (state.bpp > 0) {
+        obj.palette = state.palette.slice(0, paletteCount()).map(rgbToHex);
+        obj.frames = state.frames.map(frame => ({
+          paletteUpdates: frame.paletteUpdates.map(update => ({
+            index: update.index,
+            color: rgbToHex(update.color),
+          })),
+          pixels: frame.pixels.slice(),
+        }));
+      } else {
+        obj.frames = state.frames.map(frame => ({
+          colors: frame.colors.map(rgbToHex),
+        }));
+      }
+
+      return obj;
+    }
+
+    function exportProjectJson() {
+      el.projectJson.value = JSON.stringify(projectToObject(), null, 2);
+      setStatus('JSON exported.', 'ok');
+    }
+
+    function loadProjectJson() {
+      try {
+        const obj = JSON.parse(el.projectJson.value);
+        const nextWidthByte = clampInt(obj.width ?? obj.widthByte, 0, 255, 8);
+        const nextHeightByte = clampInt(obj.height ?? obj.heightByte, 0, 255, 8);
+        const nextBpp = clampInt(obj.bpp, 0, 8, 0);
+        const nextW = actualDim(nextWidthByte);
+        const nextH = actualDim(nextHeightByte);
+
+        if (nextW * nextH > MAX_GRID_PIXELS) {
+          throw new Error(`Grid is too large. Max is ${MAX_GRID_PIXELS} pixels.`);
+        }
+
+        state.widthByte = nextWidthByte;
+        state.heightByte = nextHeightByte;
+        state.bpp = nextBpp;
+        state.currentFrame = 0;
+
+        if (state.bpp > 0) {
+          const count = paletteCount();
+          const sourcePalette = Array.isArray(obj.palette) ? obj.palette : [];
+          state.palette = Array.from({ length: count }, (_, index) => {
+            return sourcePalette[index] ? hexToRgb(sourcePalette[index]) : defaultPaletteEntry(index, count);
+          });
+        }
+
+        const rawFrames = Array.isArray(obj.frames) && obj.frames.length > 0 ? obj.frames : [null];
+        state.frames = rawFrames.map(raw => {
+          const frame = blankFrame();
+          const data = raw || {};
+
+          if (state.bpp === 0) {
+            const colors = Array.isArray(data) ? data : data.colors;
+            if (Array.isArray(colors)) {
+              frame.colors = frame.colors.map((color, index) => colors[index] ? hexToRgb(colors[index]) : color);
+            }
+          } else {
+            const maxIndex = paletteCount() - 1;
+            if (Array.isArray(data.pixels)) {
+              frame.pixels = frame.pixels.map((value, index) => clampInt(data.pixels[index], 0, maxIndex, 0));
+            }
+
+            if (Array.isArray(data.paletteUpdates)) {
+              frame.paletteUpdates = data.paletteUpdates.slice(0, 255).map(update => ({
+                index: clampInt(update.index, 0, maxIndex, 0),
+                color: hexToRgb(update.color || update.hex || '#000000'),
+              }));
+            }
+          }
+
+          return frame;
+        });
+
+        ensurePaletteSize();
+        normalizeFrames();
+        syncInputsFromState();
+        renderAll();
+        setStatus('JSON loaded.', 'ok');
+      } catch (err) {
+        console.error(err);
+        setStatus(err.message || String(err), 'error');
+      }
+    }
+
+    function syncInputsFromState() {
+      el.widthByte.value = String(state.widthByte);
+      el.heightByte.value = String(state.heightByte);
+      el.bpp.value = String(state.bpp);
+      el.directPaintColor.value = rgbToHex(state.directPaintColor);
+    }
+
+    function renderStats() {
+      el.actualGrid.textContent = `${actualWidth()} x ${actualHeight()}`;
+      el.pixelCount.textContent = pixelCount().toString();
+      el.frameCount.textContent = state.frames.length.toString();
+      el.protocolBits.textContent = buildProtocolBits().length.toString();
+      el.tailBits.textContent = (buildProtocolBits().length % 8).toString();
+    }
+
+    function renderAll() {
+      ensurePaletteSize();
+      normalizeFrames();
+      syncInputsFromState();
+      renderFrameSelect();
+      renderPalette();
+      renderPaletteUpdates();
+      renderStats();
+      drawGrid();
+    }
+
+    el.applyGridBtn.addEventListener('click', applyGrid);
+    el.bpp.addEventListener('change', applyBpp);
+    el.basePaletteColor.addEventListener('input', () => {
+      if (state.bpp === 0) return;
+      state.palette[state.selectedPaletteIndex] = hexToRgb(el.basePaletteColor.value);
+      renderAll();
+    });
+    el.framePaletteColor.addEventListener('input', () => {
+      if (state.bpp === 0) return;
+      const index = syncSelectedPaletteIndexFromInput();
+      setCurrentFramePaletteColor(index, hexToRgb(el.framePaletteColor.value));
+    });
+    el.framePaletteColor.addEventListener('change', () => {
+      if (state.bpp === 0) return;
+      const index = syncSelectedPaletteIndexFromInput();
+      setCurrentFramePaletteColor(index, hexToRgb(el.framePaletteColor.value));
+    });
+    el.selectedPaletteIndex.addEventListener('change', () => {
+      if (state.bpp === 0) return;
+      syncSelectedPaletteIndexFromInput();
+      renderAll();
+    });
+    el.directPaintColor.addEventListener('input', () => {
+      state.directPaintColor = hexToRgb(el.directPaintColor.value);
+      syncInputsFromState();
+    });
+    el.addUpdateBtn.addEventListener('click', addPaletteUpdate);
+    el.frameSelect.addEventListener('change', () => {
+      state.currentFrame = clampInt(el.frameSelect.value, 0, state.frames.length - 1, state.currentFrame);
+      renderAll();
+    });
+    el.addFrameBtn.addEventListener('click', addFrame);
+    el.duplicateFrameBtn.addEventListener('click', duplicateFrame);
+    el.deleteFrameBtn.addEventListener('click', deleteFrame);
+    el.exportJsonBtn.addEventListener('click', exportProjectJson);
+    el.loadJsonBtn.addEventListener('click', loadProjectJson);
+    el.generateBtn.addEventListener('click', generate);
+    el.downloadBtn.addEventListener('click', downloadCurrent);
+    el.playBtn.addEventListener('click', togglePlayback);
+
+    el.gridCanvas.addEventListener('pointerdown', event => {
+      painting = true;
+      el.gridCanvas.setPointerCapture(event.pointerId);
+      paintFromEvent(event);
+    });
+
+    el.gridCanvas.addEventListener('pointermove', event => {
+      if (painting) {
+        paintFromEvent(event);
+      }
+    });
+
+    el.gridCanvas.addEventListener('pointerup', event => {
+      painting = false;
+      el.gridCanvas.releasePointerCapture(event.pointerId);
+    });
+
+    el.gridCanvas.addEventListener('pointerleave', () => {
+      painting = false;
+    });
+
+    ensurePaletteSize();
+    state.frames.push(blankFrame());
+    syncInputsFromState();
+    renderAll();
+    exportProjectJson();
+    generate();
+  </script>
+</body>
+</html>
