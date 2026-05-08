@@ -34,15 +34,22 @@ static constexpr uint8_t LED_DRIVER_GRID_WIDTH = 16;
 static constexpr uint8_t LED_DRIVER_GRID_HEIGHT = 16;
 static constexpr uint16_t LED_COUNT = LED_DRIVER_GRID_WIDTH * LED_DRIVER_GRID_HEIGHT;
 
-// Fun/raw visualizer mode.
-// When enabled, the Manchester edge decoder skips packet headers and treats
-// decoded bits as a continuous 16x16 mode-0 RGB frame stream.
+// Raw audio RGB visualizer.
+// Leave this 0 for normal boot. Set to 1 only if you want raw mode at startup.
 #ifndef RAW_AUDIO_RGB_MODE
 #define RAW_AUDIO_RGB_MODE 0
 #endif
 
-// Only used when RAW_AUDIO_RGB_MODE is enabled. Without an SFD, polarity cannot
-// be inferred from the stream, so this gives the later hardware switch a hook.
+// Set this to a GPIO number to enable both modes in one firmware.
+// Wire a button from that GPIO to GND, or briefly short the pin to GND.
+// Each press/short toggles normal decoder <-> raw audio RGB.
+// Leave -1 to disable the button and use RAW_AUDIO_RGB_MODE as a fixed mode.
+#ifndef RAW_AUDIO_RGB_TOGGLE_PIN
+#define RAW_AUDIO_RGB_TOGGLE_PIN 14
+#endif
+
+// Used whenever raw visualizer mode is active. Without an SFD, polarity cannot
+// be inferred from the stream, so this flips the raw bit stream when needed.
 #ifndef RAW_AUDIO_RGB_INVERT_BITS
 #define RAW_AUDIO_RGB_INVERT_BITS 0
 #endif
@@ -61,6 +68,10 @@ static constexpr uint16_t LED_COUNT = LED_DRIVER_GRID_WIDTH * LED_DRIVER_GRID_HE
 
 #if RAW_AUDIO_RGB_FADE_STEP < 0 || RAW_AUDIO_RGB_FADE_STEP > 255
 #error RAW_AUDIO_RGB_FADE_STEP must be between 0 and 255
+#endif
+
+#if RAW_AUDIO_RGB_TOGGLE_PIN < -1
+#error RAW_AUDIO_RGB_TOGGLE_PIN must be -1 or a valid GPIO number
 #endif
 
 static constexpr uint8_t RAW_AUDIO_RGB_WIDTH = 16;

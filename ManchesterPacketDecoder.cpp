@@ -2,6 +2,77 @@
 
 #include "Config.h"
 
+static constexpr uint32_t RAW_AUDIO_RGB_TOGGLE_DEBOUNCE_MS = 30;
+
+void ManchesterPacketDecoder::begin() {
+#if RAW_AUDIO_RGB_TOGGLE_PIN >= 0
+  pinMode(RAW_AUDIO_RGB_TOGGLE_PIN, INPUT_PULLUP);
+
+  rawToggleLastReadingActive = readRawAudioRgbTogglePinActive();
+  rawToggleStableActive = rawToggleLastReadingActive;
+  rawToggleLastChangeMs = millis();
+
+  if (rawToggleStableActive) {
+    setRawAudioRgbMode(!rawAudioRgbModeActive);
+  }
+#endif
+}
+
+bool ManchesterPacketDecoder::rawAudioRgbModeEnabled() const {
+  return rawAudioRgbModeActive;
+}
+
+bool ManchesterPacketDecoder::readRawAudioRgbTogglePinActive() const {
+#if RAW_AUDIO_RGB_TOGGLE_PIN >= 0
+  return digitalRead(RAW_AUDIO_RGB_TOGGLE_PIN) == LOW;
+#else
+  return false;
+#endif
+}
+
+void ManchesterPacketDecoder::setRawAudioRgbMode(bool enabled) {
+  if (rawAudioRgbModeActive == enabled) {
+    return;
+  }
+
+  rawAudioRgbModeActive = enabled;
+  resetForNextPacket();
+
+  if (rawAudioRgbModeActive) {
+    rawFramePusher.clear();
+    Serial.println("raw-audio-rgb on");
+  } else {
+    Serial.println("packet-decoder on");
+  }
+}
+
+void ManchesterPacketDecoder::pollRawAudioRgbModeToggle() {
+#if RAW_AUDIO_RGB_TOGGLE_PIN >= 0
+  const bool readingActive = readRawAudioRgbTogglePinActive();
+  const uint32_t nowMs = millis();
+
+  if (readingActive != rawToggleLastReadingActive) {
+    rawToggleLastReadingActive = readingActive;
+    rawToggleLastChangeMs = nowMs;
+    return;
+  }
+
+  if (readingActive == rawToggleStableActive) {
+    return;
+  }
+
+  if ((uint32_t)(nowMs - rawToggleLastChangeMs) < RAW_AUDIO_RGB_TOGGLE_DEBOUNCE_MS) {
+    return;
+  }
+
+  rawToggleStableActive = readingActive;
+
+  if (rawToggleStableActive) {
+    setRawAudioRgbMode(!rawAudioRgbModeActive);
+  }
+#endif
+}
+
 void ManchesterPacketDecoder::resetPacketDecoderOnly() {
   mode = SEARCH_PREAMBLE_AND_SFD;
 
@@ -11,6 +82,11 @@ void ManchesterPacketDecoder::resetPacketDecoderOnly() {
 
   activeInvert = false;
   sfdBitsLeftToDiscard = 0;
+}
+
+void ManchesterPacketDecoder::resetPayloadConsumer() {
+  rawFramePusher.reset();
+  payloadParser.reset();
 }
 
 void ManchesterPacketDecoder::resetForNextPacket() {
@@ -26,19 +102,15 @@ void ManchesterPacketDecoder::resetForNextPacket() {
   bitPeriodQ8 = 0;
   periodSamples = 0;
 
-#if RAW_AUDIO_RGB_MODE
-  rawFramePusher.reset();
-#else
-  payloadParser.reset();
-#endif
+  resetPayloadConsumer();
 }
 
 void ManchesterPacketDecoder::finishPacketBecauseOfSilence() {
   resetForNextPacket();
 
-#if RAW_AUDIO_RGB_MODE
-  rawFramePusher.clear();
-#endif
+  if (rawAudioRgbModeActive) {
+    rawFramePusher.clear();
+  }
 }
 
 bool ManchesterPacketDecoder::timingReady() const {
@@ -156,9 +228,11 @@ void ManchesterPacketDecoder::feedSfdDiscardBit(uint8_t rawBit) {
 }
 
 void ManchesterPacketDecoder::feedMidBit(uint8_t rawBit) {
-#if RAW_AUDIO_RGB_MODE
-  rawFramePusher.pushBit(rawBit);
-#else
+  if (rawAudioRgbModeActive) {
+    rawFramePusher.pushBit(rawBit);
+    return;
+  }
+
   if (mode == SEARCH_PREAMBLE_AND_SFD) {
     feedPreambleSearchBit(rawBit);
   } else if (mode == DISCARD_SFD_REMAINDER) {
@@ -166,10 +240,8 @@ void ManchesterPacketDecoder::feedMidBit(uint8_t rawBit) {
   } else {
     feedDataBit(rawBit);
   }
-#endif
 }
 
-#if !RAW_AUDIO_RGB_MODE
 void ManchesterPacketDecoder::feedDataBit(uint8_t rawBit) {
   const uint8_t bit = activeInvert ? (rawBit ^ 1) : rawBit;
 
@@ -177,7 +249,6 @@ void ManchesterPacketDecoder::feedDataBit(uint8_t rawBit) {
   // sender-side byte padding between frame fields.
   payloadParser.feedBit(bit);
 }
-#endif
 
 void ManchesterPacketDecoder::acceptMidBitEdge(const EdgeEvent &event) {
   const uint8_t rawBit = event.level ? 1 : 0;
@@ -192,6 +263,13 @@ void ManchesterPacketDecoder::treatEdgeAsFirstMidBit(const EdgeEvent &event) {
 
 void ManchesterPacketDecoder::resetTimingAndSearchFromThisEdge(const EdgeEvent &event) {
   resetPacketDecoderOnly();
+  // Packet mode needs a fresh payload parser after an impossible Manchester
+  // gap so guarded resync chunks can reacquire cleanly. Raw visualizer mode is
+  // intentionally continuous, so keep its byte/pixel cursor moving across
+  // timing reacquisition instead of jumping back to pixel 0.
+  if (!rawAudioRgbModeActive) {
+    resetPayloadConsumer();
+  }
   haveLastMid = false;
   bitPeriodQ8 = 0;
   periodSamples = 0;
@@ -286,7 +364,9 @@ void ManchesterPacketDecoder::processEdge(const EdgeEvent &event) {
   }
 
   if (gapFromLastMid > midMax) {
-    // We lost timing, but this is not silence. Drop back to preamble search.
+    // We lost timing, but this is not silence. A guarded resync chunk uses this
+    // impossible Manchester gap; valid wow/flutter stays inside the timing
+    // windows above and keeps updating the period estimate.
     resetTimingAndSearchFromThisEdge(event);
     return;
   }

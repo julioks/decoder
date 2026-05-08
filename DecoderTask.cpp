@@ -11,16 +11,19 @@ void decoderCore1Task(void *parameter) {
 
   EdgeEvent event;
   ManchesterPacketDecoder decoder;
+  decoder.begin();
 
   while (true) {
     bool didWork = false;
 
     while (popEdge(event)) {
       didWork = true;
+      decoder.pollRawAudioRgbModeToggle();
       decoder.processEdge(event);
       serviceLedDriver();
     }
 
+    decoder.pollRawAudioRgbModeToggle();
     decoder.pollForSilence();
     serviceLedDriver();
 

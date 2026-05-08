@@ -1,7 +1,5 @@
 #include "RawAudioRgbFramePusher.h"
 
-#if RAW_AUDIO_RGB_MODE
-
 void RawAudioRgbFramePusher::reset() {
   byteBuffer = 0;
   bitCount = 0;
@@ -123,5 +121,3 @@ void RawAudioRgbFramePusher::pushBit(uint8_t rawBit) {
 
   publishIfDue();
 }
-
-#endif

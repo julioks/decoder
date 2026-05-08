@@ -4,11 +4,8 @@
 
 #include "Config.h"
 #include "EdgeEvent.h"
-#if RAW_AUDIO_RGB_MODE
-#include "RawAudioRgbFramePusher.h"
-#else
 #include "LedProtocolParser.h"
-#endif
+#include "RawAudioRgbFramePusher.h"
 
 struct ManchesterPacketDecoder {
   enum Mode : uint8_t {
@@ -37,13 +34,21 @@ struct ManchesterPacketDecoder {
   bool activeInvert = false;
   uint8_t sfdBitsLeftToDiscard = 0;
 
-#if RAW_AUDIO_RGB_MODE
-  RawAudioRgbFramePusher rawFramePusher;
-#else
   LedProtocolParser payloadParser;
-#endif
+  RawAudioRgbFramePusher rawFramePusher;
 
+  bool rawAudioRgbModeActive = RAW_AUDIO_RGB_MODE != 0;
+  bool rawToggleLastReadingActive = false;
+  bool rawToggleStableActive = false;
+  uint32_t rawToggleLastChangeMs = 0;
+
+  void begin();
+  bool rawAudioRgbModeEnabled() const;
+  bool readRawAudioRgbTogglePinActive() const;
+  void pollRawAudioRgbModeToggle();
+  void setRawAudioRgbMode(bool enabled);
   void resetPacketDecoderOnly();
+  void resetPayloadConsumer();
   void resetForNextPacket();
   void finishPacketBecauseOfSilence();
   bool timingReady() const;
@@ -54,9 +59,7 @@ struct ManchesterPacketDecoder {
   void startSfdDiscard(uint8_t repeatedRawBit);
   void feedPreambleSearchBit(uint8_t rawBit);
   void feedSfdDiscardBit(uint8_t rawBit);
-#if !RAW_AUDIO_RGB_MODE
   void feedDataBit(uint8_t rawBit);
-#endif
   void feedMidBit(uint8_t rawBit);
   void acceptMidBitEdge(const EdgeEvent &event);
   void treatEdgeAsFirstMidBit(const EdgeEvent &event);

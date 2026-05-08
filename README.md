@@ -19,6 +19,8 @@ generating matching Manchester WAV files.
 - Decodes payload bits MSB-first.
 - Supports direct RGB frames and indexed palette frames.
 - Streams repeated frames from one packet until silence resets the decoder.
+- Supports guarded in-band resync chunks that resend sync, header, and palette
+  data without requiring a long silence reset.
 - Can render to a 16x16 NeoPixel matrix or print decoded frames over Serial.
 - Includes an optional raw visualizer mode that treats decoded bits as a
   continuous 16x16 RGB byte stream.
@@ -65,6 +67,13 @@ Width or height value `0` is treated as `1`.
 - Each palette update is `palette_index, red, green, blue`.
 - Pixel indexes are packed MSB-first with no padding between frames.
 
+The browser encoders can split the stream into guarded resync chunks every N
+frames. Each chunk starts with a short invalid Manchester hold, then a fresh
+`0x55` preamble, `0xD5` delimiter, header, full palette when indexed, and that
+chunk's frames. The decoder treats the invalid Manchester gap as timing loss,
+resets the payload parser, and reacquires timing from the following preamble.
+Normal tape drift correction still runs on valid boundary and mid-bit edges.
+
 The ESP32 decoder currently caps decoded grid storage at `MAX_GRID_PIXELS`
 (`2048` pixels in `Config.h`). The NeoPixel output driver displays onto a
 16x16 physical grid, cropping oversized decoded frames and leaving missing
@@ -93,8 +102,11 @@ Important options:
   frame dumps.
 - `LED_DRIVER_LAYOUT`: selects row-major, row-serpentine, column-major, or
   column-serpentine physical LED mapping.
-- `RAW_AUDIO_RGB_MODE`: skips packet headers/SFD parsing and pushes decoded
-  bits directly into a 16x16 RGB stream.
+- `RAW_AUDIO_RGB_TOGGLE_PIN`: set this to a GPIO to enable both normal packet
+  decoding and raw audio RGB in one firmware. Wire a button from that pin to
+  GND, or briefly short it to GND; each press toggles modes.
+- `RAW_AUDIO_RGB_MODE`: startup default only. Leave it `0` for normal boot
+  when using `RAW_AUDIO_RGB_TOGGLE_PIN`.
 - `RAW_AUDIO_RGB_INVERT_BITS`: flips raw visualizer bits when needed.
 - `RAW_AUDIO_RGB_PUBLISH_FPS` and `RAW_AUDIO_RGB_FADE_STEP`: control raw
   visualizer refresh and fading.
@@ -109,14 +121,17 @@ Open either HTML file directly in a browser:
 
 - `encoder/index.html`: frame editor and Manchester WAV generator. Supports
   direct RGB, indexed palettes, per-frame palette updates, JSON import/export,
-  waveform preview, playback, and WAV download.
+  waveform preview, playback, WAV download, and WS2812-aware palette matching.
 - `encoder-video/index.html`: media-to-frame encoder. Imports images, GIFs,
   and videos, converts them to grid frames, supports fitting, palette strategy,
-  color mood, dithering, and generates Manchester WAV output.
+  color mood, LED-output-space palette matching/dithering, and generates
+  Manchester WAV output.
 
 Both tools can generate the normal protocol the ESP32 decoder expects:
 silence, `0x55` preamble, `0xD5` sync byte, then packed payload bits. Keep the
-sync option enabled for normal decoder mode.
+sync option enabled for normal decoder mode. Use `Resync every N frames` to
+repeat the sync/header/palette in guarded chunks; `0` keeps the old single
+continuous packet behavior.
 
 ## Project Structure
 

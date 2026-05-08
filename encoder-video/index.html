@@ -462,6 +462,16 @@
             <div class="buttons">
               <button id="applyGridBtn" class="primary">Apply grid</button>
             </div>
+            <div class="row">
+              <label>
+                Brightness limit %
+                <input id="brightnessLimit" type="number" min="0" max="100" step="1" value="15" />
+              </label>
+              <label class="check">
+                <input id="ledColorProfile" type="checkbox" checked />
+                WS2812-aware matching
+              </label>
+            </div>
             <div class="stats">
               <div class="stat"><span class="k">Actual grid</span><span class="v" id="actualGrid">8 x 8</span></div>
               <div class="stat"><span class="k">Pixels</span><span class="v" id="pixelCount">64</span></div>
@@ -479,7 +489,7 @@
             <div class="row three">
               <label>
                 Sample FPS
-                <input id="mediaFps" type="number" min="0.1" max="60" step="0.1" value="6" />
+                <input id="mediaFps" type="number" min="0.001" max="240" step="0.001" value="6" />
               </label>
               <label>
                 Frame limit
@@ -494,6 +504,10 @@
                 </select>
               </label>
             </div>
+            <label class="check">
+              <input id="autoSyncFps" type="checkbox" checked />
+              Auto sync FPS to video runtime
+            </label>
             <div class="row">
               <label>
                 Palette strategy
@@ -639,10 +653,33 @@
                 Sync byte 0xD5
               </label>
             </div>
+            <div class="row">
+              <label>
+                Resync every N frames
+                <input id="resyncEveryFrames" type="number" min="0" step="1" value="1" />
+              </label>
+              <label>
+                Resync guard bits
+                <input id="resyncGuardBits" type="number" min="2" step="1" value="8" />
+              </label>
+            </div>
             <label class="check">
               <input id="smoothEdges" type="checkbox" checked />
               Smooth edges
             </label>
+            <div class="row">
+              <label class="check">
+                <input id="includeSourceAudio" type="checkbox" checked />
+                Save source audio
+              </label>
+              <label>
+                Channel layout
+                <select id="channelLayout">
+                  <option value="data-left" selected>Data left / audio right</option>
+                  <option value="audio-left">Audio left / data right</option>
+                </select>
+              </label>
+            </div>
             <div class="buttons">
               <button id="generateBtn" class="primary">Generate audio</button>
               <button id="playBtn">Play / pause</button>
@@ -679,6 +716,7 @@
 
   <script>
     const MAX_GRID_PIXELS = 16384;
+    const MAX_AUTO_SYNC_FRAMES = 20000;
 
     const el = {
       status: document.getElementById('status'),
@@ -686,12 +724,15 @@
       heightByte: document.getElementById('heightByte'),
       bpp: document.getElementById('bpp'),
       applyGridBtn: document.getElementById('applyGridBtn'),
+      brightnessLimit: document.getElementById('brightnessLimit'),
+      ledColorProfile: document.getElementById('ledColorProfile'),
       actualGrid: document.getElementById('actualGrid'),
       pixelCount: document.getElementById('pixelCount'),
       mediaFile: document.getElementById('mediaFile'),
       mediaFps: document.getElementById('mediaFps'),
       mediaMaxFrames: document.getElementById('mediaMaxFrames'),
       mediaFit: document.getElementById('mediaFit'),
+      autoSyncFps: document.getElementById('autoSyncFps'),
       paletteStrategy: document.getElementById('paletteStrategy'),
       mediaColorMood: document.getElementById('mediaColorMood'),
       mediaDither: document.getElementById('mediaDither'),
@@ -725,7 +766,11 @@
       endSilence: document.getElementById('endSilence'),
       preambleCount: document.getElementById('preambleCount'),
       includeSync: document.getElementById('includeSync'),
+      resyncEveryFrames: document.getElementById('resyncEveryFrames'),
+      resyncGuardBits: document.getElementById('resyncGuardBits'),
       smoothEdges: document.getElementById('smoothEdges'),
+      includeSourceAudio: document.getElementById('includeSourceAudio'),
+      channelLayout: document.getElementById('channelLayout'),
       generateBtn: document.getElementById('generateBtn'),
       playBtn: document.getElementById('playBtn'),
       downloadBtn: document.getElementById('downloadBtn'),
@@ -754,8 +799,11 @@
     let currentBlobUrl = null;
     let currentBlob = null;
     let currentMeta = null;
+    let currentSourceAudio = null;
     let painting = false;
     let mediaBusy = false;
+    let selectedMediaMeta = null;
+    let mediaInfoToken = 0;
 
     function setStatus(message, type = '') {
       el.status.textContent = message;
@@ -794,6 +842,147 @@
 
     function copyRgb(color) {
       return { r: color.r & 255, g: color.g & 255, b: color.b & 255 };
+    }
+
+    function brightnessLimitPercent() {
+      const parsed = parseFloat(el.brightnessLimit.value);
+      return clamp(Number.isFinite(parsed) ? parsed : 100, 0, 100);
+    }
+
+    function ledColorProfileEnabled() {
+      return Boolean(el.ledColorProfile && el.ledColorProfile.checked);
+    }
+
+    function rgbToHsv(color) {
+      const r = clamp(color.r, 0, 255) / 255;
+      const g = clamp(color.g, 0, 255) / 255;
+      const b = clamp(color.b, 0, 255) / 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const delta = max - min;
+      let h = 0;
+
+      if (delta > 0) {
+        if (max === r) {
+          h = 60 * (((g - b) / delta) % 6);
+        } else if (max === g) {
+          h = 60 * ((b - r) / delta + 2);
+        } else {
+          h = 60 * ((r - g) / delta + 4);
+        }
+      }
+
+      if (h < 0) h += 360;
+      return {
+        h,
+        s: max === 0 ? 0 : delta / max,
+        v: max,
+      };
+    }
+
+    function hsvToRgb(h, s, v) {
+      const c = v * s;
+      const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+      const m = v - c;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+
+      if (h < 60) {
+        r = c; g = x;
+      } else if (h < 120) {
+        r = x; g = c;
+      } else if (h < 180) {
+        g = c; b = x;
+      } else if (h < 240) {
+        g = x; b = c;
+      } else if (h < 300) {
+        r = x; b = c;
+      } else {
+        r = c; b = x;
+      }
+
+      return {
+        r: clampByte((r + m) * 255),
+        g: clampByte((g + m) * 255),
+        b: clampByte((b + m) * 255),
+      };
+    }
+
+    function shapeRgbForWs2812(color) {
+      const hsv = rgbToHsv(color);
+      if (hsv.v < 0.035) {
+        return { r: 0, g: 0, b: 0 };
+      }
+
+      if (hsv.s < 0.12) {
+        if (hsv.v < 0.42) {
+          return { r: 0, g: 0, b: 0 };
+        }
+
+        const white = clampByte(Math.pow(hsv.v, 0.78) * 255);
+        return { r: white, g: white, b: white };
+      }
+
+      let s = clamp(hsv.s + (1 - hsv.s) * 0.55, 0, 1);
+      let v = clamp(Math.pow(hsv.v, 0.78), 0, 1);
+
+      if (hsv.h >= 18 && hsv.h <= 62 && hsv.v < 0.58) {
+        s = Math.max(s, 0.9);
+        v = Math.max(v, 0.58);
+      }
+
+      const shaped = hsvToRgb(hsv.h, s, v);
+      return {
+        r: clampByte(shaped.r * 1.06),
+        g: clampByte(shaped.g * 0.76),
+        b: clampByte(shaped.b * 0.96),
+      };
+    }
+
+    function quantizeProfileChannel(value, scale) {
+      const scaled = value * scale;
+      if (scaled < 1.15) {
+        return 0;
+      }
+
+      const maxOut = 255 * scale;
+      const step = maxOut <= 40 ? 2 : 1;
+      return clampByte(Math.round(scaled / step) * step);
+    }
+
+    function limitRgb(color) {
+      const scale = brightnessLimitPercent() / 100;
+      if (scale >= 0.999) return copyRgb(color);
+
+      return {
+        r: clampByte(color.r * scale),
+        g: clampByte(color.g * scale),
+        b: clampByte(color.b * scale),
+      };
+    }
+
+    function simulatedLedRgb(color) {
+      if (!ledColorProfileEnabled()) {
+        return limitRgb(color);
+      }
+
+      const scale = brightnessLimitPercent() / 100;
+      const shaped = shapeRgbForWs2812(color);
+      return {
+        r: quantizeProfileChannel(shaped.r, scale),
+        g: quantizeProfileChannel(shaped.g, scale),
+        b: quantizeProfileChannel(shaped.b, scale),
+      };
+    }
+
+    function ledOutputDistance(a, b) {
+      const aa = simulatedLedRgb(a);
+      const bb = simulatedLedRgb(b);
+      const dr = aa.r - bb.r;
+      const dg = aa.g - bb.g;
+      const db = aa.b - bb.b;
+      return dr * dr * 2 + dg * dg * 3 + db * db * 2;
     }
 
     function rgbToHex(color) {
@@ -964,10 +1153,7 @@
       const usable = Math.max(1, Math.min(limit, palette.length));
 
       for (let i = 0; i < usable; i++) {
-        const dr = color.r - palette[i].r;
-        const dg = color.g - palette[i].g;
-        const db = color.b - palette[i].b;
-        const distance = dr * dr + dg * dg + db * db;
+        const distance = ledOutputDistance(color, palette[i]);
         if (distance < bestDistance) {
           bestDistance = distance;
           bestIndex = i;
@@ -1003,6 +1189,7 @@
       normalizeFrames();
       renderAll();
       setStatus('Grid updated.', 'ok');
+      refreshAutoSyncFromSelection();
     }
 
     function applyBpp() {
@@ -1031,6 +1218,7 @@
       normalizeFrames();
       renderAll();
       setStatus('BPP updated.', 'ok');
+      refreshAutoSyncFromSelection();
     }
 
     function renderFrameSelect() {
@@ -1310,13 +1498,193 @@
     function readMediaSettings() {
       const frameLimit = parseInt(el.mediaMaxFrames.value, 10);
       return {
-        fps: clamp(parseFloat(el.mediaFps.value) || 6, 0.1, 60),
+        fps: clamp(parseFloat(el.mediaFps.value) || 6, 0.001, 240),
         maxFrames: Number.isFinite(frameLimit) && frameLimit > 0 ? frameLimit : Infinity,
         fit: el.mediaFit.value,
+        autoSyncFps: el.autoSyncFps.checked,
+        targetFrameCount: null,
+        autoSynced: false,
+        syncPlan: null,
+        sourceDuration: 0,
         paletteStrategy: el.paletteStrategy.value,
         colorMood: el.mediaColorMood.value,
         dither: el.mediaDither.checked,
       };
+    }
+
+    function formatFps(value) {
+      if (!Number.isFinite(value) || value <= 0) return '6';
+      const fixed = value >= 100 ? value.toFixed(1) : value.toFixed(3);
+      return fixed.replace(/\.?0+$/, '');
+    }
+
+    function formatDataRate(bitsPerSecond) {
+      if (!Number.isFinite(bitsPerSecond) || bitsPerSecond <= 0) return 'unknown bitrate';
+      if (bitsPerSecond >= 1000000) return `${(bitsPerSecond / 1000000).toFixed(2)} Mbps`;
+      if (bitsPerSecond >= 1000) return `${(bitsPerSecond / 1000).toFixed(1)} kbps`;
+      return `${bitsPerSecond.toFixed(0)} bps`;
+    }
+
+    function plannedWidth() {
+      return actualDim(clampInt(el.widthByte.value, 0, 255, state.widthByte));
+    }
+
+    function plannedHeight() {
+      return actualDim(clampInt(el.heightByte.value, 0, 255, state.heightByte));
+    }
+
+    function plannedBpp() {
+      return clampInt(el.bpp.value, 0, 8, state.bpp);
+    }
+
+    function plannedPixelCount() {
+      return plannedWidth() * plannedHeight();
+    }
+
+    function plannedPaletteCount() {
+      const bpp = plannedBpp();
+      return bpp > 0 ? (1 << bpp) : 0;
+    }
+
+    function readResyncSettings() {
+      const everyFrames = Math.max(0, clampInt(el.resyncEveryFrames.value, 0, 100000, 1));
+      const guardBits = Math.max(2, clampInt(el.resyncGuardBits.value, 2, 1000, 8));
+      return { everyFrames, guardBits };
+    }
+
+    function readSignalTimingInputs() {
+      const bitRate = parseFloat(el.bitRate.value);
+      const startSilenceMs = Math.max(0, parseFloat(el.startSilence.value) || 0);
+      const endSilenceMs = Math.max(0, parseFloat(el.endSilence.value) || 0);
+      return {
+        bitRate: Number.isFinite(bitRate) && bitRate > 0 ? bitRate : 300,
+        startSilenceSec: startSilenceMs / 1000,
+        endSilenceSec: endSilenceMs / 1000,
+        preambleCount: Math.max(0, clampInt(el.preambleCount.value, 0, 10000, 16)),
+        includeSync: el.includeSync.checked,
+      };
+    }
+
+    function signalOverheadBitCount(timing = readSignalTimingInputs()) {
+      return timing.preambleCount * 8 + (timing.includeSync ? 8 : 0);
+    }
+
+    function fixedProtocolBitCountForPlan() {
+      return 24 + plannedPaletteCount() * 24;
+    }
+
+    function chunkOverheadBitCountForPlan(timing = readSignalTimingInputs()) {
+      return signalOverheadBitCount(timing) + fixedProtocolBitCountForPlan();
+    }
+
+    function frameBitShapeForPlan(settings) {
+      const bpp = plannedBpp();
+      const pixels = plannedPixelCount();
+      if (bpp === 0) {
+        const directBits = pixels * 24;
+        return { first: directBits, next: directBits };
+      }
+
+      const indexedBits = 1 + pixels * bpp;
+      const adaptiveUpdateBits = settings.paletteStrategy === 'adaptive'
+        ? 8 + Math.min(plannedPaletteCount(), 255) * 32
+        : 0;
+      return { first: indexedBits, next: indexedBits + adaptiveUpdateBits };
+    }
+
+    function estimatedSignalBitsForFrameCount(frameCount, settings, averageFrameBits = null) {
+      const frames = Math.max(1, Math.floor(frameCount));
+      const timing = readSignalTimingInputs();
+      const resync = readResyncSettings();
+      const chunkSize = resync.everyFrames > 0 ? resync.everyFrames : frames;
+      const chunkCount = Math.max(1, Math.ceil(frames / Math.max(1, chunkSize)));
+      const overheadBits = chunkCount * chunkOverheadBitCountForPlan(timing)
+        + Math.max(0, chunkCount - 1) * resync.guardBits;
+
+      if (Number.isFinite(averageFrameBits) && averageFrameBits > 0) {
+        return overheadBits + Math.ceil(frames * averageFrameBits);
+      }
+
+      const shape = frameBitShapeForPlan(settings);
+      if (resync.everyFrames <= 0) {
+        return overheadBits + shape.first + Math.max(0, frames - 1) * shape.next;
+      }
+
+      const chunkFirstFrames = chunkCount;
+      const otherFrames = Math.max(0, frames - chunkFirstFrames);
+      return overheadBits + chunkFirstFrames * shape.first + otherFrames * shape.next;
+    }
+
+    function estimatedSignalDurationForFrameCount(frameCount, settings, averageFrameBits = null) {
+      const timing = readSignalTimingInputs();
+      return timing.startSilenceSec
+        + estimatedSignalBitsForFrameCount(frameCount, settings, averageFrameBits) / timing.bitRate
+        + timing.endSilenceSec;
+    }
+
+    function autoSyncPlanForDuration(duration, settings, averageFrameBits = null) {
+      if (!Number.isFinite(duration) || duration <= 0) return null;
+
+      const timing = readSignalTimingInputs();
+      const signalSeconds = Math.max(0, duration - timing.startSilenceSec - timing.endSilenceSec);
+      const signalBudgetBits = Math.max(1, Math.floor(signalSeconds * timing.bitRate));
+      const frameLimit = Number.isFinite(settings.maxFrames) ? settings.maxFrames : MAX_AUTO_SYNC_FRAMES;
+      const hardLimit = Math.max(1, Math.min(frameLimit, MAX_AUTO_SYNC_FRAMES));
+      let low = 1;
+      let high = hardLimit;
+
+      while (low < high) {
+        const mid = Math.ceil((low + high + 1) / 2);
+        if (estimatedSignalBitsForFrameCount(mid, settings, averageFrameBits) <= signalBudgetBits) {
+          low = mid;
+        } else {
+          high = mid - 1;
+        }
+      }
+
+      const frameCount = low;
+      const capped = hardLimit < MAX_AUTO_SYNC_FRAMES
+        && estimatedSignalBitsForFrameCount(hardLimit + 1, settings, averageFrameBits) <= signalBudgetBits;
+
+      return {
+        frameCount,
+        fps: frameCount / duration,
+        targetDuration: duration,
+        estimatedDuration: estimatedSignalDurationForFrameCount(frameCount, settings, averageFrameBits),
+        bitRate: timing.bitRate,
+        capped,
+      };
+    }
+
+    function applyAutoSyncPlan(duration, settings, averageFrameBits = null) {
+      const plan = autoSyncPlanForDuration(duration, settings, averageFrameBits);
+      if (!plan) return null;
+
+      settings.targetFrameCount = plan.frameCount;
+      settings.fps = plan.fps;
+      settings.autoSynced = true;
+      settings.syncPlan = plan;
+      settings.sourceDuration = duration;
+      el.mediaFps.value = formatFps(plan.fps);
+      return plan;
+    }
+
+    function mediaInfoText(file, meta = null, plan = null) {
+      const sizeMb = file.size / (1024 * 1024);
+      const parts = [`${file.name} (${sizeMb.toFixed(sizeMb >= 10 ? 1 : 2)} MB)`];
+
+      if (meta && meta.duration > 0) {
+        parts.push(`${formatSeconds(meta.duration)} source`);
+        parts.push(`${meta.width} x ${meta.height}`);
+        parts.push(formatDataRate(file.size * 8 / meta.duration));
+      }
+
+      if (plan) {
+        const capText = plan.capped ? ', capped' : '';
+        parts.push(`auto ${plan.frameCount} frames at ${formatFps(plan.fps)} FPS from ${formatDataRate(plan.bitRate)} data${capText}`);
+      }
+
+      return parts.join(' - ');
     }
 
     function mimeFromName(name) {
@@ -1353,6 +1721,30 @@
         target.addEventListener(eventName, onEvent, { once: true });
         target.addEventListener('error', onError, { once: true });
       });
+    }
+
+    async function probeVideoMetadata(file) {
+      const video = document.createElement('video');
+      const url = URL.createObjectURL(file);
+
+      try {
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.src = url;
+        video.load();
+        await waitForMediaEvent(video, 'loadedmetadata');
+
+        return {
+          duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0,
+          width: video.videoWidth || 0,
+          height: video.videoHeight || 0,
+        };
+      } finally {
+        URL.revokeObjectURL(url);
+        video.removeAttribute('src');
+        video.load();
+      }
     }
 
     async function seekVideo(video, time) {
@@ -1520,7 +1912,21 @@
         }
 
         const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-        const sampledFrameCount = duration > 0 ? Math.floor(duration * settings.fps) + 1 : 1;
+        settings.sourceDuration = duration;
+
+        if (settings.autoSyncFps && duration > 0) {
+          const plan = applyAutoSyncPlan(duration, settings);
+          if (plan) {
+            updateMediaProgress(
+              0.02,
+              `Auto sync: ${plan.frameCount} frames at ${formatFps(plan.fps)} FPS for ${formatSeconds(duration)}.`
+            );
+          }
+        }
+
+        const sampledFrameCount = Number.isFinite(settings.targetFrameCount)
+          ? settings.targetFrameCount
+          : (duration > 0 ? Math.floor(duration * settings.fps) + 1 : 1);
         const wanted = Math.max(1, Number.isFinite(settings.maxFrames)
           ? Math.min(settings.maxFrames, sampledFrameCount)
           : sampledFrameCount);
@@ -1611,6 +2017,57 @@
         return loadVideoFrames(file, settings);
       }
       return loadImageFrames(file, settings);
+    }
+
+    async function decodeSourceAudioTrack(file) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) {
+        return null;
+      }
+
+      let audioContext = null;
+      try {
+        audioContext = new AudioContextClass();
+        const bytes = await file.arrayBuffer();
+        const buffer = await audioContext.decodeAudioData(bytes);
+        const channelCount = buffer.numberOfChannels;
+        if (!channelCount || buffer.length === 0) return null;
+
+        const mono = new Float32Array(buffer.length);
+        for (let channel = 0; channel < channelCount; channel++) {
+          const source = buffer.getChannelData(channel);
+          for (let i = 0; i < source.length; i++) {
+            mono[i] += source[i] / channelCount;
+          }
+        }
+
+        return {
+          samples: mono,
+          sampleRate: buffer.sampleRate,
+          duration: buffer.duration,
+          channelCount,
+          name: file.name,
+        };
+      } catch (err) {
+        console.warn('Source audio decode failed:', err);
+        return null;
+      } finally {
+        if (audioContext && audioContext.close) {
+          audioContext.close();
+        }
+      }
+    }
+
+    function sourceAudioSampleAt(track, sampleIndex, outputSampleRate) {
+      if (!track || !track.samples || track.samples.length === 0) return 0;
+
+      const sourcePosition = sampleIndex * track.sampleRate / outputSampleRate;
+      const leftIndex = Math.floor(sourcePosition);
+      if (leftIndex < 0 || leftIndex >= track.samples.length) return 0;
+
+      const rightIndex = Math.min(track.samples.length - 1, leftIndex + 1);
+      const mix = sourcePosition - leftIndex;
+      return track.samples[leftIndex] + (track.samples[rightIndex] - track.samples[leftIndex]) * mix;
     }
 
     function histogramFromFrames(frames) {
@@ -1795,8 +2252,28 @@
 
       const w = actualWidth();
       const h = actualHeight();
-      const work = colors.map(color => ({ r: color.r, g: color.g, b: color.b }));
+      const outputPalette = palette.slice(0, usable).map(simulatedLedRgb);
+      const work = colors.map(simulatedLedRgb);
       const indexes = Array(colors.length).fill(0);
+
+      function nearestOutputPaletteIndex(color) {
+        let bestIndex = 0;
+        let bestDistance = Infinity;
+
+        for (let i = 0; i < outputPalette.length; i++) {
+          const next = outputPalette[i];
+          const dr = color.r - next.r;
+          const dg = color.g - next.g;
+          const db = color.b - next.b;
+          const distance = dr * dr * 2 + dg * dg * 3 + db * db * 2;
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            bestIndex = i;
+          }
+        }
+
+        return bestIndex;
+      }
 
       function spread(index, er, eg, eb, factor) {
         if (index < 0 || index >= work.length) return;
@@ -1809,8 +2286,8 @@
         for (let x = 0; x < w; x++) {
           const index = y * w + x;
           const oldColor = work[index];
-          const paletteIndex = nearestPaletteIndex(oldColor, palette, usable);
-          const nextColor = palette[paletteIndex];
+          const paletteIndex = nearestOutputPaletteIndex(oldColor);
+          const nextColor = outputPalette[paletteIndex];
           indexes[index] = paletteIndex;
 
           const er = oldColor.r - nextColor.r;
@@ -1904,6 +2381,8 @@
           })),
         })),
         currentFrame: state.currentFrame,
+        sourceAudio: currentSourceAudio,
+        selectedMediaMeta,
       };
 
       try {
@@ -1912,6 +2391,7 @@
         setStatus('Sampling media...');
 
         const settings = readMediaSettings();
+        const fileIsVideo = isVideoFile(file);
         const frames = await loadMediaFrames(file, settings);
         if (frames.length === 0) {
           throw new Error('No frames could be read from that file.');
@@ -1920,18 +2400,33 @@
         updateMediaProgress(0.68, 'Choosing colors...');
         await nextPaint();
         importColorFrames(frames, settings);
+        currentSourceAudio = null;
+        if (fileIsVideo) {
+          updateMediaProgress(0.84, 'Mixing source audio to mono...');
+          await nextPaint();
+          currentSourceAudio = await decodeSourceAudioTrack(file);
+        }
         state.currentFrame = 0;
         ensurePaletteSize();
         normalizeFrames();
         renderAll();
         exportProjectJson();
-        generate();
+        const generated = generate();
 
         const mode = state.bpp === 0
           ? 'RGB'
           : `${paletteCount()} colors, ${settings.paletteStrategy === 'adaptive' ? 'per-frame palettes' : 'global palette'}`;
-        updateMediaProgress(1, `Imported ${frames.length} frames at ${actualWidth()} x ${actualHeight()} (${mode}).`);
-        setStatus(`Imported ${frames.length} media frames.`, 'ok');
+        const syncText = settings.sourceDuration > 0 && generated && currentMeta
+          ? ` Signal ${formatSeconds(currentMeta.signalDuration)} / source ${formatSeconds(settings.sourceDuration)}.`
+          : '';
+        const audioText = fileIsVideo
+          ? (currentSourceAudio ? ` Source audio mixed to mono (${currentSourceAudio.channelCount}ch).` : ' No source audio decoded.')
+          : '';
+        updateMediaProgress(1, `Imported ${frames.length} frames at ${actualWidth()} x ${actualHeight()} (${mode}).${syncText}${audioText}`);
+        setStatus(
+          generated ? `Imported ${frames.length} media frames.` : `Imported ${frames.length} media frames, but audio generation failed.`,
+          generated ? 'ok' : 'error'
+        );
       } catch (err) {
         console.error(err);
         state.widthByte = previous.widthByte;
@@ -1940,6 +2435,8 @@
         state.palette = previous.palette;
         state.frames = previous.frames;
         state.currentFrame = previous.currentFrame;
+        currentSourceAudio = previous.sourceAudio;
+        selectedMediaMeta = previous.selectedMediaMeta;
         renderAll();
         setStatus(err.message || String(err), 'error');
         updateMediaProgress(0, err.message || 'Media import failed.');
@@ -1948,20 +2445,44 @@
       }
     }
 
-    function updateSelectedMediaInfo() {
+    async function updateSelectedMediaInfo() {
+      const token = ++mediaInfoToken;
       const file = el.mediaFile.files && el.mediaFile.files[0];
       if (!file) {
+        selectedMediaMeta = null;
         updateMediaProgress(0, 'No file selected.');
         return;
       }
 
-      const sizeMb = file.size / (1024 * 1024);
-      updateMediaProgress(0, `${file.name} (${sizeMb.toFixed(sizeMb >= 10 ? 1 : 2)} MB)`);
+      selectedMediaMeta = null;
+      if (!isVideoFile(file)) {
+        updateMediaProgress(0, mediaInfoText(file));
+        return;
+      }
+
+      updateMediaProgress(0, `Reading metadata for ${file.name}...`);
+      try {
+        const meta = await probeVideoMetadata(file);
+        if (token !== mediaInfoToken) return;
+
+        selectedMediaMeta = meta;
+        const settings = readMediaSettings();
+        const plan = settings.autoSyncFps && meta.duration > 0
+          ? applyAutoSyncPlan(meta.duration, settings)
+          : null;
+        updateMediaProgress(0, mediaInfoText(file, meta, plan));
+      } catch (err) {
+        if (token !== mediaInfoToken) return;
+        console.warn('Video metadata probe failed:', err);
+        updateMediaProgress(0, `${mediaInfoText(file)} - metadata unavailable`);
+      }
     }
 
     function clearMediaFile() {
       if (mediaBusy) return;
       el.mediaFile.value = '';
+      currentSourceAudio = null;
+      selectedMediaMeta = null;
       updateSelectedMediaInfo();
     }
 
@@ -1984,71 +2505,214 @@
       }
     }
 
-    function buildProtocolBits() {
-      normalizeFrames();
+    function pushColorBits(bits, color) {
+      const limited = limitRgb(color);
+      pushByteBits(bits, limited.r);
+      pushByteBits(bits, limited.g);
+      pushByteBits(bits, limited.b);
+    }
 
-      const bits = [];
+    function pushProtocolHeaderBits(bits) {
       pushByteBits(bits, state.widthByte);
       pushByteBits(bits, state.heightByte);
       pushByteBits(bits, state.bpp);
+    }
+
+    function pushFramePaletteUpdates(bits, frame, workingPalette, count) {
+      const updates = (frame.paletteUpdates || []).slice(0, 255);
+      bits.push(updates.length > 0 ? 1 : 0);
+
+      if (updates.length === 0) {
+        return;
+      }
+
+      pushByteBits(bits, updates.length);
+      for (const update of updates) {
+        pushByteBits(bits, update.index);
+        pushColorBits(bits, update.color);
+
+        if (update.index >= 0 && update.index < count) {
+          workingPalette[update.index] = copyRgb(update.color);
+        }
+      }
+    }
+
+    function pushIndexedFramePixels(bits, frame) {
+      for (const index of frame.pixels) {
+        pushValueBits(bits, index, state.bpp);
+      }
+    }
+
+    function buildLegacyProtocolBits() {
+      normalizeFrames();
+
+      const bits = [];
+      pushProtocolHeaderBits(bits);
 
       if (state.bpp === 0) {
         for (const frame of state.frames) {
           for (const color of frame.colors) {
-            pushByteBits(bits, color.r);
-            pushByteBits(bits, color.g);
-            pushByteBits(bits, color.b);
+            pushColorBits(bits, color);
           }
         }
         return bits;
       }
 
       const count = paletteCount();
+      const workingPalette = [];
       for (let i = 0; i < count; i++) {
         const color = state.palette[i] || { r: 0, g: 0, b: 0 };
-        pushByteBits(bits, color.r);
-        pushByteBits(bits, color.g);
-        pushByteBits(bits, color.b);
+        workingPalette[i] = copyRgb(color);
+        pushColorBits(bits, color);
       }
 
       for (const frame of state.frames) {
-        const updates = (frame.paletteUpdates || []).slice(0, 255);
-        bits.push(updates.length > 0 ? 1 : 0);
-
-        if (updates.length > 0) {
-          pushByteBits(bits, updates.length);
-          for (const update of updates) {
-            pushByteBits(bits, update.index);
-            pushByteBits(bits, update.color.r);
-            pushByteBits(bits, update.color.g);
-            pushByteBits(bits, update.color.b);
-          }
-        }
-
-        for (const index of frame.pixels) {
-          pushValueBits(bits, index, state.bpp);
-        }
+        pushFramePaletteUpdates(bits, frame, workingPalette, count);
+        pushIndexedFramePixels(bits, frame);
       }
 
       return bits;
     }
 
+    function buildProtocolChunks(resyncEveryFrames = readResyncSettings().everyFrames) {
+      normalizeFrames();
+
+      if (resyncEveryFrames <= 0 || state.frames.length <= 1) {
+        return [{
+          startFrame: 0,
+          endFrame: state.frames.length,
+          bits: buildLegacyProtocolBits(),
+        }];
+      }
+
+      const chunkSize = Math.max(1, Math.floor(resyncEveryFrames));
+      const chunks = [];
+
+      if (state.bpp === 0) {
+        for (let start = 0; start < state.frames.length; start += chunkSize) {
+          const end = Math.min(state.frames.length, start + chunkSize);
+          const bits = [];
+          pushProtocolHeaderBits(bits);
+
+          for (let frameIndex = start; frameIndex < end; frameIndex++) {
+            for (const color of state.frames[frameIndex].colors) {
+              pushColorBits(bits, color);
+            }
+          }
+
+          chunks.push({ startFrame: start, endFrame: end, bits });
+        }
+
+        return chunks;
+      }
+
+      const count = paletteCount();
+      const workingPalette = [];
+      for (let i = 0; i < count; i++) {
+        workingPalette[i] = copyRgb(state.palette[i] || { r: 0, g: 0, b: 0 });
+      }
+
+      for (let start = 0; start < state.frames.length; start += chunkSize) {
+        const end = Math.min(state.frames.length, start + chunkSize);
+        const firstFrame = state.frames[start];
+
+        for (const update of (firstFrame.paletteUpdates || []).slice(0, 255)) {
+          if (update.index >= 0 && update.index < count) {
+            workingPalette[update.index] = copyRgb(update.color);
+          }
+        }
+
+        const bits = [];
+        pushProtocolHeaderBits(bits);
+        for (let i = 0; i < count; i++) {
+          pushColorBits(bits, workingPalette[i] || { r: 0, g: 0, b: 0 });
+        }
+
+        for (let frameIndex = start; frameIndex < end; frameIndex++) {
+          const frame = state.frames[frameIndex];
+          if (frameIndex === start) {
+            bits.push(0);
+          } else {
+            pushFramePaletteUpdates(bits, frame, workingPalette, count);
+          }
+
+          pushIndexedFramePixels(bits, frame);
+        }
+
+        chunks.push({ startFrame: start, endFrame: end, bits });
+      }
+
+      return chunks;
+    }
+
+    function buildProtocolBits() {
+      const bits = [];
+      for (const chunk of buildProtocolChunks()) {
+        appendBits(bits, chunk.bits);
+      }
+      return bits;
+    }
+
     function buildSignalBits() {
-      const protocolBits = buildProtocolBits();
+      const resync = readResyncSettings();
+      const chunks = buildProtocolChunks(resync.everyFrames);
       const preambleCount = Math.max(0, clampInt(el.preambleCount.value, 0, 10000, 16));
       const includeSync = el.includeSync.checked;
+      if (chunks.length > 1 && (!includeSync || preambleCount < 3)) {
+        throw new Error('Chunked resync needs at least 3 preamble bytes and the sync byte enabled.');
+      }
+
       const bits = [];
+      const protocolBits = [];
+      const signalSegments = [];
+      const guardHalfCount = chunks.length > 1 ? resync.guardBits * 2 : 0;
+      let halfCursor = 0;
 
-      for (let i = 0; i < preambleCount; i++) {
-        pushByteBits(bits, 0x55);
-      }
+      chunks.forEach((chunk, chunkIndex) => {
+        if (chunkIndex > 0 && guardHalfCount > 0) {
+          signalSegments.push({
+            type: 'guard',
+            startHalf: halfCursor,
+            halfCount: guardHalfCount,
+          });
+          halfCursor += guardHalfCount;
+        }
 
-      if (includeSync) {
-        pushByteBits(bits, 0xD5);
-      }
+        const chunkBits = [];
+        for (let i = 0; i < preambleCount; i++) {
+          pushByteBits(chunkBits, 0x55);
+        }
 
-      appendBits(bits, protocolBits);
-      return { bits, protocolBits, preambleCount, includeSync };
+        if (includeSync) {
+          pushByteBits(chunkBits, 0xD5);
+        }
+
+        appendBits(chunkBits, chunk.bits);
+        appendBits(bits, chunkBits);
+        appendBits(protocolBits, chunk.bits);
+
+        signalSegments.push({
+          type: 'bits',
+          bits: chunkBits,
+          startHalf: halfCursor,
+          halfCount: chunkBits.length * 2,
+        });
+        halfCursor += chunkBits.length * 2;
+      });
+
+      return {
+        bits,
+        protocolBits,
+        chunks,
+        signalSegments,
+        signalHalfCount: halfCursor,
+        signalBitPeriods: halfCursor / 2,
+        preambleCount,
+        includeSync,
+        resyncEveryFrames: resync.everyFrames,
+        resyncGuardBits: chunks.length > 1 ? resync.guardBits : 0,
+        guardBreaks: Math.max(0, chunks.length - 1),
+      };
     }
 
     function manchesterLevelForHalf(bits, halfIndex, convention) {
@@ -2075,6 +2739,45 @@
       return out;
     }
 
+    function firstPreambleHalfLevel(convention) {
+      return manchesterLevelForHalf([0], 0, convention);
+    }
+
+    function signalSegmentForHalf(stream, halfIndex) {
+      let low = 0;
+      let high = stream.signalSegments.length - 1;
+
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        const segment = stream.signalSegments[mid];
+        if (halfIndex < segment.startHalf) {
+          high = mid - 1;
+        } else if (halfIndex >= segment.startHalf + segment.halfCount) {
+          low = mid + 1;
+        } else {
+          return segment;
+        }
+      }
+
+      return null;
+    }
+
+    function manchesterLevelForSignalHalf(stream, halfIndex, convention) {
+      const segment = signalSegmentForHalf(stream, halfIndex);
+      if (!segment) return 0;
+      if (segment.type === 'guard') return firstPreambleHalfLevel(convention);
+      return manchesterLevelForHalf(segment.bits, halfIndex - segment.startHalf, convention);
+    }
+
+    function manchesterSignalHalfLevelPreview(stream, convention, maxHalves = 64) {
+      const limit = Math.min(stream.signalHalfCount, maxHalves);
+      const out = [];
+      for (let i = 0; i < limit; i++) {
+        out.push(manchesterLevelForSignalHalf(stream, i, convention));
+      }
+      return out;
+    }
+
     function formatSeconds(sec) {
       if (sec < 1) return `${sec.toFixed(3)} s`;
       if (sec < 10) return `${sec.toFixed(2)} s`;
@@ -2090,6 +2793,9 @@
       const endSilenceMs = Math.max(0, parseFloat(el.endSilence.value) || 0);
       const convention = el.convention.value;
       const smoothEdges = el.smoothEdges.checked;
+      const sourceAudio = el.includeSourceAudio.checked ? currentSourceAudio : null;
+      const includeSourceAudio = Boolean(sourceAudio);
+      const channelLayout = el.channelLayout.value;
 
       if (!Number.isFinite(bitRate) || bitRate <= 0) throw new Error('Bit rate must be greater than 0.');
       if (!Number.isFinite(sampleRate) || sampleRate < 8000) throw new Error('Sample rate must be at least 8000 Hz.');
@@ -2101,11 +2807,14 @@
       const halfBitDur = 1 / (bitRate * 2);
       const startSilenceSec = startSilenceMs / 1000;
       const endSilenceSec = endSilenceMs / 1000;
-      const halfLevelCount = stream.bits.length * 2;
+      const halfLevelCount = stream.signalHalfCount;
       const dataDur = halfLevelCount * halfBitDur;
       const totalDur = startSilenceSec + dataDur + endSilenceSec;
-      const totalSamples = Math.max(1, Math.ceil(totalDur * sampleRate));
-      const dataSize = totalSamples * 2;
+      const signalSamples = Math.max(1, Math.ceil(totalDur * sampleRate));
+      const sourceAudioSamples = includeSourceAudio ? Math.ceil(sourceAudio.duration * sampleRate) : 0;
+      const totalSamples = includeSourceAudio ? Math.max(signalSamples, sourceAudioSamples) : signalSamples;
+      const channelCount = includeSourceAudio ? 2 : 1;
+      const dataSize = totalSamples * channelCount * 2;
 
       if (dataSize > 0xFFFFFFFF - 36) {
         throw new Error('WAV is too large for the 4 GB RIFF limit. Lower FPS, BPP, grid size, or sample rate.');
@@ -2114,23 +2823,25 @@
       const startTime = startSilenceSec;
       const endDataTime = startSilenceSec + dataDur;
       const rampSamples = smoothEdges ? Math.max(1, Math.round(sampleRate * Math.min(halfBitDur * 0.15, 0.00035))) : 0;
-      const previewSampleCount = Math.max(1, Math.min(totalSamples, Math.max(2000, Math.round(sampleRate * 0.08))));
+      const previewSampleCount = Math.max(1, Math.min(signalSamples, Math.max(2000, Math.round(sampleRate * 0.08))));
       const samples = new Float32Array(previewSampleCount);
-      const wavChunks = [makeWavHeader(totalSamples, sampleRate)];
+      const wavChunks = [makeWavHeader(totalSamples, sampleRate, channelCount)];
 
-      function sampleAt(sampleIndex) {
+      function dataSampleAt(sampleIndex) {
+        if (sampleIndex >= signalSamples) return 0;
+
         const t = sampleIndex / sampleRate;
         let v = 0;
 
         if (t >= startTime && t < endDataTime) {
           const dataT = t - startTime;
           const halfIndex = Math.min(halfLevelCount - 1, Math.floor(dataT / halfBitDur));
-          v = manchesterLevelForHalf(stream.bits, halfIndex, convention) * amplitude;
+          v = manchesterLevelForSignalHalf(stream, halfIndex, convention) * amplitude;
 
           if (rampSamples > 0) {
             const sampleInHalf = Math.floor((dataT - halfIndex * halfBitDur) * sampleRate);
             if (sampleInHalf < rampSamples && halfIndex > 0) {
-              const prev = manchesterLevelForHalf(stream.bits, halfIndex - 1, convention) * amplitude;
+              const prev = manchesterLevelForSignalHalf(stream, halfIndex - 1, convention) * amplitude;
               const mix = sampleInHalf / rampSamples;
               v = prev + (v - prev) * mix;
             }
@@ -2140,21 +2851,34 @@
         return v;
       }
 
+      function writeSample(view, sampleOffset, value) {
+        const s = Math.max(-1, Math.min(1, value));
+        view.setInt16(sampleOffset * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+
       const chunkSampleCount = 262144;
       for (let chunkStart = 0; chunkStart < totalSamples; chunkStart += chunkSampleCount) {
         const chunkCount = Math.min(chunkSampleCount, totalSamples - chunkStart);
-        const chunkBuffer = new ArrayBuffer(chunkCount * 2);
+        const chunkBuffer = new ArrayBuffer(chunkCount * channelCount * 2);
         const view = new DataView(chunkBuffer);
 
         for (let j = 0; j < chunkCount; j++) {
           const sampleIndex = chunkStart + j;
-          const v = sampleAt(sampleIndex);
+          const dataValue = dataSampleAt(sampleIndex);
           if (sampleIndex < samples.length) {
-            samples[sampleIndex] = v;
+            samples[sampleIndex] = dataValue;
           }
 
-          const s = Math.max(-1, Math.min(1, v));
-          view.setInt16(j * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          if (channelCount === 1) {
+            writeSample(view, j, dataValue);
+          } else {
+            const audioValue = sourceAudioSampleAt(sourceAudio, sampleIndex, sampleRate);
+            const left = channelLayout === 'audio-left' ? audioValue : dataValue;
+            const right = channelLayout === 'audio-left' ? dataValue : audioValue;
+            const frameOffset = j * channelCount;
+            writeSample(view, frameOffset, left);
+            writeSample(view, frameOffset + 1, right);
+          }
         }
 
         wavChunks.push(chunkBuffer);
@@ -2166,27 +2890,41 @@
         sampleRate,
         bits: stream.bits,
         protocolBits: stream.protocolBits,
-        halfLevelPreview: manchesterHalfLevelPreview(stream.bits, convention),
+        halfLevelPreview: manchesterSignalHalfLevelPreview(stream, convention),
         halfLevelCount,
         meta: {
           bitRate,
           sampleRate,
           amplitude,
-          totalBits: stream.bits.length,
+          totalBits: stream.signalBitPeriods,
+          dataBits: stream.bits.length,
           protocolBits: stream.protocolBits.length,
           tailBits: stream.protocolBits.length % 8,
           totalSamples,
-          totalDuration: totalDur,
+          signalSamples,
+          totalDuration: totalSamples / sampleRate,
+          signalDuration: totalDur,
           preambleCount: stream.preambleCount,
           includeSync: stream.includeSync,
+          chunkCount: stream.chunks.length,
+          resyncEveryFrames: stream.resyncEveryFrames,
+          resyncGuardBits: stream.resyncGuardBits,
+          guardBreaks: stream.guardBreaks,
           convention,
           frames: state.frames.length,
+          wavChannels: channelCount,
+          sourceAudioIncluded: includeSourceAudio,
+          sourceAudioRequested: el.includeSourceAudio.checked,
+          sourceAudioDuration: includeSourceAudio ? sourceAudio.duration : 0,
+          sourceAudioChannels: includeSourceAudio ? sourceAudio.channelCount : 0,
+          channelLayout: includeSourceAudio ? channelLayout : 'data-mono',
+          brightnessLimit: brightnessLimitPercent(),
+          ledColorProfile: ledColorProfileEnabled(),
         },
       };
     }
 
-    function makeWavHeader(totalSamples, sampleRate) {
-      const numChannels = 1;
+    function makeWavHeader(totalSamples, sampleRate, numChannels = 1) {
       const bitsPerSample = 16;
       const blockAlign = numChannels * bitsPerSample / 8;
       const byteRate = sampleRate * blockAlign;
@@ -2250,10 +2988,24 @@
       const fullProtocolBytes = Math.floor(protocolBits.length / 8);
       const tail = protocolBits.slice(fullProtocolBytes * 8).join('');
       const mode = state.bpp === 0 ? 'direct RGB' : `${paletteCount()} color indexed`;
+      const wavMode = meta.sourceAudioIncluded
+        ? `stereo WAV, ${meta.channelLayout === 'audio-left' ? 'audio left / data right' : 'data left / audio right'}`
+        : (meta.sourceAudioRequested ? 'mono data WAV, no source audio decoded' : 'mono data WAV');
+      const sourceAudioLine = meta.sourceAudioIncluded
+        ? `Source audio: ${formatSeconds(meta.sourceAudioDuration)}, ${meta.sourceAudioChannels}ch mixed to mono`
+        : 'Source audio: none';
       el.preview.textContent =
 `Protocol: ${actualWidth()}x${actualHeight()}, bpp ${state.bpp}, ${mode}
 Frames: ${state.frames.length}
+Brightness limit: ${meta.brightnessLimit.toFixed(0)}%
+LED-aware matching: ${meta.ledColorProfile ? 'on' : 'off'}
+Resync chunks: ${meta.chunkCount}
+Guard breaks: ${meta.guardBreaks}${meta.guardBreaks ? ` x ${meta.resyncGuardBits} bit periods` : ''}
+WAV: ${wavMode}
+Signal duration: ${formatSeconds(meta.signalDuration)}
+${sourceAudioLine}
 Protocol bits: ${protocolBits.length}
+Signal data bits: ${meta.dataBits}
 Full protocol bytes: ${fullProtocolBytes}
 Protocol tail bits: ${tail || 'none'}
 
@@ -2326,7 +3078,8 @@ ${halfLevelPreview.map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevelCount > ha
 
         el.player.src = currentBlobUrl;
         updateAudioUi(result);
-        setStatus(`Generated ${result.meta.totalBits} Manchester data bits.`, 'ok');
+        const audioText = result.meta.sourceAudioIncluded ? ' with source audio' : '';
+        setStatus(`Generated ${result.meta.totalBits} Manchester signal bit periods${audioText}.`, 'ok');
         return true;
       } catch (err) {
         console.error(err);
@@ -2341,8 +3094,9 @@ ${halfLevelPreview.map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevelCount > ha
 
       const a = document.createElement('a');
       const safeRate = currentMeta ? currentMeta.bitRate.toFixed(0) : 'rate';
+      const audioTag = currentMeta && currentMeta.sourceAudioIncluded ? 'stereo' : 'mono';
       a.href = currentBlobUrl;
-      a.download = `led_manchester_${actualWidth()}x${actualHeight()}_${state.frames.length}f_${safeRate}bps.wav`;
+      a.download = `led_manchester_${actualWidth()}x${actualHeight()}_${state.frames.length}f_${safeRate}bps_${audioTag}.wav`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2443,6 +3197,8 @@ ${halfLevelPreview.map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevelCount > ha
 
         ensurePaletteSize();
         normalizeFrames();
+        currentSourceAudio = null;
+        selectedMediaMeta = null;
         syncInputsFromState();
         renderAll();
         setStatus('JSON loaded.', 'ok');
@@ -2479,9 +3235,27 @@ ${halfLevelPreview.map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevelCount > ha
       drawGrid();
     }
 
+    function refreshAutoSyncFromSelection() {
+      const file = el.mediaFile.files && el.mediaFile.files[0];
+      if (!file || !isVideoFile(file) || !selectedMediaMeta) return;
+
+      const settings = readMediaSettings();
+      const plan = settings.autoSyncFps && selectedMediaMeta.duration > 0
+        ? applyAutoSyncPlan(selectedMediaMeta.duration, settings)
+        : null;
+      updateMediaProgress(0, mediaInfoText(file, selectedMediaMeta, plan));
+    }
+
+    function syncAudioOptionControls() {
+      el.channelLayout.disabled = !el.includeSourceAudio.checked;
+    }
+
     el.applyGridBtn.addEventListener('click', applyGrid);
     el.bpp.addEventListener('change', applyBpp);
     el.mediaFile.addEventListener('change', updateSelectedMediaInfo);
+    el.autoSyncFps.addEventListener('change', refreshAutoSyncFromSelection);
+    el.mediaMaxFrames.addEventListener('change', refreshAutoSyncFromSelection);
+    el.paletteStrategy.addEventListener('change', refreshAutoSyncFromSelection);
     el.importMediaBtn.addEventListener('click', importMedia);
     el.clearMediaBtn.addEventListener('click', clearMediaFile);
     el.basePaletteColor.addEventListener('input', () => {
@@ -2508,6 +3282,14 @@ ${halfLevelPreview.map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevelCount > ha
     el.deleteFrameBtn.addEventListener('click', deleteFrame);
     el.exportJsonBtn.addEventListener('click', exportProjectJson);
     el.loadJsonBtn.addEventListener('click', loadProjectJson);
+    el.bitRate.addEventListener('input', refreshAutoSyncFromSelection);
+    el.startSilence.addEventListener('input', refreshAutoSyncFromSelection);
+    el.endSilence.addEventListener('input', refreshAutoSyncFromSelection);
+    el.preambleCount.addEventListener('input', refreshAutoSyncFromSelection);
+    el.includeSync.addEventListener('change', refreshAutoSyncFromSelection);
+    el.resyncEveryFrames.addEventListener('input', refreshAutoSyncFromSelection);
+    el.resyncGuardBits.addEventListener('input', refreshAutoSyncFromSelection);
+    el.includeSourceAudio.addEventListener('change', syncAudioOptionControls);
     el.generateBtn.addEventListener('click', generate);
     el.downloadBtn.addEventListener('click', downloadCurrent);
     el.playBtn.addEventListener('click', togglePlayback);
@@ -2535,6 +3317,7 @@ ${halfLevelPreview.map(v => v > 0 ? '+1' : '-1').join(' ')}${halfLevelCount > ha
 
     ensurePaletteSize();
     state.frames.push(blankFrame());
+    syncAudioOptionControls();
     syncInputsFromState();
     renderAll();
     exportProjectJson();
